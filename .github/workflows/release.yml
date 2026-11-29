@@ -143,6 +143,10 @@ jobs:
       options: --privileged
     env:
       LANG: C.UTF-8
+    # A container job's run steps default to sh; the steps use bash.
+    defaults:
+      run:
+        shell: bash
     steps:
     # Before checkout, so it clones with git: the package version comes
     # from git describe.
