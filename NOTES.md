@@ -424,7 +424,7 @@ address) the printable characters of its reference ID.
 | Power | good > 0 and bad = 0, from DC and PoE below |
 | DC | `barrel-mech` 1: mV = `in_voltage0_raw` x 15067 / 1000 (integer), < 3000 read as 0; 7000-14000 good, else bad.  `barrel-mech` not 1 (or unreadable): not counted.  `in_voltage0_raw` unreadable: `system` unchanged this round |
 | PoE | `poe-sense` 1: good |
-| Network | `end0` flags include `LOWER_UP`, and `end0` has an IPv4 address, or an IPv6 address whose first group is not `fe80` |
+| Network | `end0` flags include `LOWER_UP`, and `end0` has an IPv4 address outside 169.254/16, or an IPv6 address whose first group is not `fe80` (stock: any IPv4) |
 
 Button `button-front` (pull-down, 1 while pressed); hold time t from
 the kernel timestamps of the edges, in the stock 0.5 s samples (n
