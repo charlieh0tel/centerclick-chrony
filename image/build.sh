@@ -417,7 +417,7 @@ stage_rootfs() {
     --setup-hook='mkdir -p "$1/etc/apt/sources.list.d"' \
     --setup-hook="upload '${ROOT}/image/apt/charlieh0tel.sources' /etc/apt/sources.list.d/charlieh0tel.sources" \
     --customize-hook="upload '${ROOT}/image/rootfs-setup.sh' /tmp/rootfs-setup.sh" \
-    --customize-hook="chroot \"\$1\" sh /tmp/rootfs-setup.sh '${HOSTNAME}' '${ROOT_PARTUUID}' '${DATA_PARTUUID}' '${KERNEL_CONSOLE}'" \
+    --customize-hook="chroot \"\$1\" bash /tmp/rootfs-setup.sh '${HOSTNAME}' '${ROOT_PARTUUID}' '${DATA_PARTUUID}' '${KERNEL_CONSOLE}'" \
     --customize-hook='rm "$1/tmp/rootfs-setup.sh"' \
     --customize-hook="upload '$(realpath "${BUILD}/linux-image.deb")' /tmp/linux-image.deb" \
     --customize-hook="upload '$(realpath "${BUILD}/ntp250-config.deb")' /tmp/ntp250-config.deb" \
