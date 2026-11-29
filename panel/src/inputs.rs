@@ -4,6 +4,7 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::num::ParseIntError;
+use std::time::Duration;
 
 use gpiocdev::Request;
 use gpiocdev::line::Bias;
@@ -16,6 +17,8 @@ use crate::rules::MilliCelsius;
 
 /// The consumer name on the panel's GPIO lines.
 const CONSUMER: &str = "ntp250-panel";
+/// The button's debounce period, applied by the kernel.
+const BUTTON_DEBOUNCE: Duration = Duration::from_millis(10);
 /// SoC temperature, millidegrees C.
 const TEMPERATURE: &str = "/sys/class/thermal/thermal_zone0/temp";
 /// SARADC channel 0: DC input through the divider.
@@ -73,19 +76,25 @@ pub(crate) enum ReadError {
 }
 
 /// Request a line as an input with events on both edges (kernel
-/// timestamps, CLOCK_MONOTONIC); bias as is, except the button: pull-down.
+/// timestamps, CLOCK_MONOTONIC); bias as is and no debounce, except the
+/// button: pull-down and [`BUTTON_DEBOUNCE`].
 pub(crate) fn request(line: Line) -> Result<Request, GpioError> {
     let found = gpiocdev::find_named_line(&line.to_string()).ok_or(GpioError::NotFound(line))?;
-    let bias = match line {
-        Line::ButtonFront => Some(Bias::PullDown),
-        Line::PoeSense | Line::BarrelMech => None,
-    };
-    Request::builder()
+    let mut builder = Request::builder();
+    builder
         .with_consumer(CONSUMER)
         .with_found_line(&found)
         .as_input()
-        .with_bias(bias)
-        .with_edge_detection(EdgeDetection::BothEdges)
+        .with_edge_detection(EdgeDetection::BothEdges);
+    match line {
+        Line::ButtonFront => {
+            builder
+                .with_bias(Bias::PullDown)
+                .with_debounce_period(BUTTON_DEBOUNCE);
+        }
+        Line::PoeSense | Line::BarrelMech => {}
+    }
+    builder
         .request()
         .map_err(|error| GpioError::Line { line, error })
 }
