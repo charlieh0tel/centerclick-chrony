@@ -171,21 +171,25 @@ jobs:
 
     # With the kernel package present, the kernel stage only checks the
     # inputs.  The panel package is the panel job's (no Rust here), linked
-    # as image/build.sh's panel stage would.
+    # as image/build.sh's panel stage would.  The image is named for the
+    # tag.
     - name: Build image
       run: |
         git config --global --add safe.directory "$GITHUB_WORKSPACE"
         panel=(build/deb/ntp250-panel_*_arm64.deb)
         ln -sf "deb/${panel[0]##*/}" build/ntp250-panel.deb
         image/build.sh uboot kernel config rootfs image
-        xz -T0 out/ntp250.img
+        name=ntp250-${GITHUB_REF_NAME}.img
+        mv out/ntp250.img "out/${name}"
+        sed "s/ntp250\.img\$/${name}/" out/ntp250.img.sha256 >"out/${name}.sha256"
+        xz -T0 "out/${name}"
 
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
       with:
         name: ntp250-image
         path: |
-          out/ntp250.img.xz
-          out/ntp250.img.sha256
+          out/ntp250-v*.img.xz
+          out/ntp250-v*.img.sha256
         compression-level: 0
 
   release:
@@ -208,7 +212,7 @@ jobs:
       run: |
         prerelease=()
         [[ $GITHUB_REF_NAME == *-* ]] && prerelease=(--prerelease)
-        gh release create "$GITHUB_REF_NAME" out/*.deb out/ntp250.img.xz out/ntp250.img.sha256 -R "$GITHUB_REPOSITORY" \
+        gh release create "$GITHUB_REF_NAME" out/*.deb out/ntp250-v*.img.xz out/ntp250-v*.img.sha256 -R "$GITHUB_REPOSITORY" \
           --title "$GITHUB_REF_NAME" --generate-notes "${prerelease[@]}"
 
   trigger-apt-repo:

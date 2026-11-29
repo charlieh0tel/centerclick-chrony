@@ -4,8 +4,8 @@
 # then eject the card.  Run as root.
 #
 # Usage: sudo image/flash.sh [-i IMAGE] [-k KEYFILE] DEVICE [SITE]
-#   IMAGE: ntp250.img or ntp250.img.xz (a release's), checked against
-#   ntp250.img.sha256 beside it; default out/ntp250.img.
+#   IMAGE: NAME.img or NAME.img.xz (a release's ntp250-TAG.img.xz),
+#   checked against NAME.img.sha256 beside it; default out/ntp250.img.
 #   KEYFILE: SSH public keys for root (/root/.ssh/authorized_keys); none:
 #   console login only.
 #   DEVICE is the whole card (e.g. /dev/sdc): removable, nothing mounted.
@@ -43,7 +43,7 @@ die() {
 #######################################
 # Write an image, uncompressed, to STDOUT.
 # Arguments:
-#   The image: ntp250.img or ntp250.img.xz.
+#   The image: NAME.img or NAME.img.xz.
 #######################################
 read_image() {
   case $1 in
