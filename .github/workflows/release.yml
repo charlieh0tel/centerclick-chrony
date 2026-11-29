@@ -59,7 +59,7 @@ jobs:
         fetch-depth: 0
 
     - name: Lint
-      run: shellcheck -S warning -x -P SCRIPTDIR image/build.sh image/rootfs-setup.sh package/build-ntp250-config.sh package/linux-image/* package/ntp250-config/preinst package/ntp250-config/postinst package/ntp250-config/prerm package/ntp250-config/postrm package/ntp250-config/root/usr/sbin/* package/ntp250-config/root/usr/share/kernel/*/*
+      run: shellcheck -x -P SCRIPTDIR image/build.sh image/rootfs-setup.sh package/build-ntp250-config.sh package/linux-image/* package/ntp250-config/preinst package/ntp250-config/postinst package/ntp250-config/prerm package/ntp250-config/postrm package/ntp250-config/root/usr/sbin/* package/ntp250-config/root/usr/share/kernel/*/*
 
     - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
 
