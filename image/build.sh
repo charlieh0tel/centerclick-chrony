@@ -4,8 +4,8 @@
 # mkfs.ext4 -d).
 #
 # Usage: image/build.sh [STAGE...]
-#   STAGE is fetch, uboot, kernel, config, rootfs or image; default: all,
-#   in order.
+#   STAGE is fetch, uboot, kernel, config, panel, rootfs or image; default:
+#   all, in order.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -83,6 +83,7 @@ declare -rA TOOLS=(
   [uboot]="curl sha256sum tar patch make bison flex swig ${CROSS}gcc"
   [kernel]="curl sha256sum tar patch make bison flex ${CROSS}gcc dpkg-deb"
   [config]="dpkg-deb"
+  [panel]="cargo readelf dpkg-deb ${CROSS}gcc"
   [rootfs]="mmdebstrap ${EMULATOR}"
   [image]="tar mkfs.ext4 sgdisk dd truncate sha256sum"
 )
@@ -396,6 +397,18 @@ stage_config() {
 }
 
 #######################################
+# Build the ntp250-panel package; link BUILD/ntp250-panel.deb to it.
+# Globals:
+#   BUILD, ROOT
+#######################################
+stage_panel() {
+  log "ntp250-panel"
+  local deb
+  deb=$("${ROOT}/package/build-ntp250-panel.sh" "${BUILD}/deb")
+  ln -sf "${deb#"${BUILD}"/}" "${BUILD}/ntp250-panel.deb"
+}
+
+#######################################
 # Build the root filesystem, BUILD/rootfs.tar, with mmdebstrap.
 # Globals:
 #   BUILD, DATA_PARTUUID, DEBIAN_KEYRING, HOSTNAME, KERNEL_CONSOLE, KREL,
@@ -406,6 +419,8 @@ stage_rootfs() {
     || die "missing ${DEBIAN_KEYRING} (debian-archive-keyring)"
   [[ -r "${BUILD}/ntp250-config.deb" ]] \
     || die "no ${BUILD}/ntp250-config.deb (stage config)"
+  [[ -r "${BUILD}/ntp250-panel.deb" ]] \
+    || die "no ${BUILD}/ntp250-panel.deb (stage panel)"
   [[ -r "${BUILD}/linux-image.deb" ]] \
     || die "no ${BUILD}/linux-image.deb (stage kernel)"
   log "rootfs debian ${DEBIAN_SUITE}"
@@ -421,8 +436,9 @@ stage_rootfs() {
     --customize-hook='rm "$1/tmp/rootfs-setup.sh"' \
     --customize-hook="upload '$(realpath "${BUILD}/linux-image.deb")' /tmp/linux-image.deb" \
     --customize-hook="upload '$(realpath "${BUILD}/ntp250-config.deb")' /tmp/ntp250-config.deb" \
-    --customize-hook='chroot "$1" env DEBIAN_FRONTEND=noninteractive apt-get install -y -q /tmp/linux-image.deb /tmp/ntp250-config.deb' \
-    --customize-hook='rm "$1/tmp/linux-image.deb" "$1/tmp/ntp250-config.deb"' \
+    --customize-hook="upload '$(realpath "${BUILD}/ntp250-panel.deb")' /tmp/ntp250-panel.deb" \
+    --customize-hook='chroot "$1" env DEBIAN_FRONTEND=noninteractive apt-get install -y -q /tmp/linux-image.deb /tmp/ntp250-config.deb /tmp/ntp250-panel.deb' \
+    --customize-hook='rm "$1/tmp/linux-image.deb" "$1/tmp/ntp250-config.deb" "$1/tmp/ntp250-panel.deb"' \
     --customize-hook="chroot \"\$1\" apt-mark -q auto linux-image-${KREL}" \
     "${DEBIAN_SUITE}" "${BUILD}/rootfs.tar" \
     "deb ${DEBIAN_MIRROR} ${DEBIAN_SUITE} main" \
@@ -526,7 +542,7 @@ stage_image() {
 #######################################
 main() {
   local stages=("$@") stage
-  (( ${#stages[@]} )) || stages=(fetch uboot kernel config rootfs image)
+  (( ${#stages[@]} )) || stages=(fetch uboot kernel config panel rootfs image)
   for stage in "${stages[@]}"; do
     [[ -v TOOLS[${stage}] ]] || die "unknown stage: ${stage}"
   done

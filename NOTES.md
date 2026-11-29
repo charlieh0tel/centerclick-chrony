@@ -397,13 +397,14 @@ per sample, then return to their state.  On release:
 
 ## Front panel rules
 
-Source: `package/ntp250-config/root/usr/sbin/ntp250-panel`.  The stock
-rules above, ntpd replaced by chrony, factory reset dropped.  LEDs
-`/sys/class/leds/ntp250:green:{system,ntp}`, states as stock; an LED is
-written only when its state changes.  At start: `system` blink, `ntp`
-off; then status at once and every 5 s.
+Source: `panel/` (`ntp250-panel`; `src/rules.rs`, `src/button.rs`).
+The stock rules above, ntpd replaced by chrony, factory reset dropped.
+LEDs `/sys/class/leds/ntp250:green:{system,ntp}`, states as stock; an
+LED is written only when its state changes.  At start: `system` blink,
+`ntp` off; then status at once and every 5 s; `system` also on a change
+of `poe-sense`, `barrel-mech` or `end0` (link, address).
 
-| `ntp` input (`chronyc -n -c`) | State (first match) |
+| `ntp` input (chronyd command socket, as `chronyc -n -c`) | State (first match) |
 |---|---|
 | `tracking` fails | off |
 | leap status `Not synchronised` (3) | off |
@@ -425,11 +426,13 @@ address) the printable characters of its reference ID.
 | PoE | `poe-sense` 1: good |
 | Network | `end0` flags include `LOWER_UP`, and `end0` has an IPv4 address, or an IPv6 address whose first group is not `fe80` |
 
-Button `button-front` (pull-down, 1 while pressed), sampled every
-0.5 s; n counts pressed samples.  Flash (both LEDs: trigger `none`,
-then 5 times 25 ms off, 25 ms on; then each back to its state) at n 5,
-6, 13-16, 23-28, 35.  On release: n > 28: nothing; n > 16: `systemctl
-reboot`; n > 6: `systemctl poweroff`.
+Button `button-front` (pull-down, 1 while pressed); hold time t from
+the kernel timestamps of the edges, in the stock 0.5 s samples (n
+samples: t = n x 0.5 s).  Flash (both LEDs: trigger `none`, then 5
+times 25 ms off, 25 ms on; then each back to its state) at t 2.5, 3.0,
+6.5, 7.0, 7.5, 8.0, 11.5 to 14.0 every 0.5 s, and 17.5 s; a flash still
+running at release runs to its end.  On release: t > 14 s: nothing;
+t > 8 s: `systemctl reboot`; t > 3 s: `systemctl poweroff`.
 
 ## Mainline support
 
