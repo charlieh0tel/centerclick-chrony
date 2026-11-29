@@ -208,10 +208,7 @@ impl Panel {
             poe: self.warnings.check("poe-sense", poe).unwrap_or(false),
             network: self.network,
         };
-        match rules::system_led(&inputs) {
-            Some(state) => self.set_wanted(LedName::System, state),
-            None => Ok(()),
-        }
+        self.set_wanted(LedName::System, rules::system_led(&inputs))
     }
 
     fn apply_feedback(&mut self, feedback: Feedback) -> Result<(), LedError> {

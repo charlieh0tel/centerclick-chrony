@@ -422,7 +422,7 @@ address) the printable characters of its reference ID.
 |---|---|
 | Temperature | `thermal_zone0/temp` reads as an integer < 57222 (millidegrees C) |
 | Power | good > 0 and bad = 0, from DC and PoE below |
-| DC | `barrel-mech` 1: mV = `in_voltage0_raw` x 15067 / 1000 (integer), < 3000 read as 0; 7000-14000 good, else bad.  `barrel-mech` not 1 (or unreadable): not counted.  `in_voltage0_raw` unreadable: `system` unchanged this round |
+| DC | `barrel-mech` 1: mV = `in_voltage0_raw` x 15067 / 1000 (integer), < 3000 read as 0; 7000-14000 good, else bad.  `barrel-mech` not 1 (or unreadable): not counted.  `in_voltage0_raw` unreadable: bad (stock: `system` unchanged that round) |
 | PoE | `poe-sense` 1: good |
 | Network | `end0` flags include `LOWER_UP`, and `end0` has an IPv4 address outside 169.254/16, or an IPv6 address whose first group is not `fe80` (stock: any IPv4) |
 
