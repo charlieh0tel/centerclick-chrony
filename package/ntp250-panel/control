@@ -1,0 +1,14 @@
+Package: ntp250-panel
+Version: @VERSION@
+Architecture: arm64
+Maintainer: Christopher Hoover <ch@murgatroid.com>
+Depends: libc6 (>= @GLIBC@), libgcc-s1
+Replaces: ntp250-config (<< 0.3.5~rc.1+1~)
+Breaks: ntp250-config (<< 0.3.5~rc.1+1~)
+Section: admin
+Priority: optional
+Homepage: https://github.com/charlieh0tel/centerclick-chrony
+Description: CenterClick NTP250 front panel
+ The system and NTP LEDs and button SW1 of the NTP250: LED states from
+ chrony, SoC temperature, power and network; hold SW1 to power off or
+ reboot.

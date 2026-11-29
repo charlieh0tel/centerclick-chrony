@@ -5,6 +5,9 @@
 depends on the kernel package of `image/sources.sh` (`linux-image-KREL`,
 built by `image/build.sh kernel`), so an upgrade brings that kernel.
 
+`ntp250-panel`: the front panel daemon (`panel/`) as a Debian package
+(architecture `arm64`).
+
 ## Build
 
 ```
@@ -15,6 +18,19 @@ Writes `OUTDIR/ntp250-config_VERSION_all.deb` and prints its path.  Needs
 `dpkg-deb` and git.  Reproducible: every mtime is the last commit's time
 (`SOURCE_DATE_EPOCH` overrides).  Steps every package shares (copyright,
 changelog, md5sums, mtimes, `dpkg-deb`): `package/deb.sh`.
+
+```
+package/build-ntp250-panel.sh OUTDIR [VERSION]
+```
+
+Writes `OUTDIR/ntp250-panel_VERSION_arm64.deb` and prints its path.  Needs
+`cargo` (rustup; toolchain from `panel/rust-toolchain.toml`, target
+`aarch64-unknown-linux-gnu`), `readelf`, `dpkg-deb` and git; on a host
+other than arm64, `aarch64-linux-gnu-gcc` as linker
+(`CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER` overrides).
+Reproducible for a given toolchain: `cargo build --locked`, source and
+cargo home paths remapped, mtimes as above.  `Depends: libc6 (>= V)`, V
+the newest `GLIBC_*` symbol version in the binary.
 
 Version from `git_version` (`package/version.sh`, shared by the package
 build scripts):
@@ -36,6 +52,10 @@ build scripts):
 | `ntp250-config/preinst` | on upgrade: checksums of installed files to `/run/ntp250-config.sums` |
 | `ntp250-config/postinst` | runs `ntp250-extlinux`; enables the `ntp250-*` units (`deb-systemd-helper`); on upgrade restarts only services whose files changed |
 | `ntp250-config/prerm`, `postrm` | stop the panel on remove; mask on remove, purge state on purge |
+| `ntp250-panel/root/` | file tree besides the binary: `ntp250-panel.service` |
+| `ntp250-panel/control` | control file; `@VERSION@` and `@GLIBC@` substituted |
+| `ntp250-panel/postinst` | enables `ntp250-panel.service` (`deb-systemd-helper`); restarts it (also on first install: replaces the panel of an older `ntp250-config`) |
+| `ntp250-panel/prerm`, `postrm` | stop the panel on remove; mask on remove, purge state on purge |
 | `linux-image/` | kernel package maintainer scripts (`image/build.sh` substitutes `@KREL@`): run the kernel hooks |
 
 Every file under `/etc` is a conffile (`/etc/chrony/conf.d/ntp250.conf`,
