@@ -1,0 +1,6 @@
+# Pinned for reproducible builds (package/build-ntp250-panel.sh) and the
+# same lints locally and in CI.
+[toolchain]
+channel = "1.99.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"
