@@ -52,6 +52,12 @@
   `reg` but not to `rgstr`.  Domain acronyms are fine.
 - Use typing and mypy (strict).
 
+## Shell
+
+- Use Google shell style.
+- Run shellcheck.  Ask before muting a warning; sometimes an exception
+  is warranted.
+
 ## Rust
 
 - Use the latest stable Rust edition.
