@@ -13,7 +13,8 @@ package/build-ntp250-config.sh OUTDIR [VERSION]
 
 Writes `OUTDIR/ntp250-config_VERSION_all.deb` and prints its path.  Needs
 `dpkg-deb` and git.  Reproducible: every mtime is the last commit's time
-(`SOURCE_DATE_EPOCH` overrides).
+(`SOURCE_DATE_EPOCH` overrides).  Steps every package shares (copyright,
+changelog, md5sums, mtimes, `dpkg-deb`): `package/deb.sh`.
 
 Version from `git_version` (`package/version.sh`, shared by the package
 build scripts):
