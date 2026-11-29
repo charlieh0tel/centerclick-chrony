@@ -15,32 +15,11 @@ readonly NAME=ntp250-config
 # shellcheck source=../image/sources.sh
 source "${ROOT}/image/sources.sh"
 readonly KREL=${LINUX_VERSION}${LINUX_LOCALVERSION}
+# shellcheck source=version.sh
+source "${ROOT}/package/version.sh"
 
 # The staging tree; global for the EXIT trap.
 stage=
-
-#######################################
-# The Debian version, from git describe.
-# Globals:
-#   ROOT
-# Outputs:
-#   The version.
-#######################################
-git_version() {
-  local d
-  if d=$(git -C "${ROOT}" describe --tags --long --match 'v[0-9]*' \
-    2>/dev/null); then
-    local tag=${d%-*-g*} rest=${d#"${d%-*-g*}"-}
-    local n=${rest%%-*} hash=${rest#*-}
-    if [[ "${n}" == 0 ]]; then
-      echo "${tag#v}"
-    else
-      echo "${tag#v}+${n}.${hash}"
-    fi
-  else
-    echo "0.0.0+$(git -C "${ROOT}" rev-list --count HEAD).g$(git -C "${ROOT}" rev-parse --short HEAD)"
-  fi
-}
 
 main() {
   local out version doc epoch deb
