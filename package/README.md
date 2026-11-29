@@ -22,6 +22,7 @@ build scripts):
 |---|---|
 | tag `v1.2.0` on HEAD | `1.2.0` |
 | N commits after `v1.2.0` | `1.2.0+N.gHASH` |
+| tag `v1.2.0-rc.1` (pre-release) | `1.2.0~rc.1`, before `1.2.0` |
 | no `v*` tag | `0.0.0+N.gHASH` (N commits in all) |
 | argument | as given |
 
