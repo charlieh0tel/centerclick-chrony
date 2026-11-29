@@ -1,69 +1,102 @@
-#!/bin/sh
+#!/bin/bash
 set -e
 
-sums=/run/ntp250-config.sums
+readonly SUMS=/run/ntp250-config.sums
 # Units this package ships and enables.
-units="ntp250-boot-ok.service ntp250-gpio-init.service ntp250-gps-config.service ntp250-panel.service ntp250-ssh-hostkeys.service ntp250-tuning.service"
+readonly UNITS=(
+  ntp250-boot-ok.service
+  ntp250-gpio-init.service
+  ntp250-gps-config.service
+  ntp250-panel.service
+  ntp250-ssh-hostkeys.service
+  ntp250-tuning.service
+)
 
-# changed FILE...: true if any FILE differs from its checksum before the
-# upgrade, or had none.
+#######################################
+# True if any file differs from its checksum before the upgrade, or had
+# none.
+# Globals:
+#   SUMS
+# Arguments:
+#   Files to check.
+# Returns:
+#   0 if any file changed, 1 otherwise.
+#######################################
 changed() {
-    for f in "$@"; do
-        old=$(awk -v f="$f" '$2 == f { print $1 }' "$sums")
-        new=$(sha256sum "$f" | cut -d' ' -f1)
-        [ "$old" = "$new" ] || return 0
-    done
-    return 1
+  local f old new
+  for f in "$@"; do
+    old=$(awk -v f="${f}" '$2 == f { print $1 }' "${SUMS}")
+    new=$(sha256sum "${f}" | cut -d' ' -f1)
+    [[ "${old}" == "${new}" ]] || return 0
+  done
+  return 1
 }
 
-# run CMD...: run CMD; on failure warn, without failing the upgrade.
+#######################################
+# Run a command; on failure warn, without failing the upgrade.
+# Arguments:
+#   The command and its arguments.
+# Outputs:
+#   A warning to STDERR on failure.
+#######################################
 run() {
-    "$@" || echo "ntp250-config: failed: $*" >&2
+  "$@" || echo "ntp250-config: failed: $*" >&2
 }
 
-# restart_changed: after an upgrade, apply changed files to running
-# services.  chrony and gpsd restart only when their own files change
-# (a restart costs PPS lock).  GPS receiver setup, GPIO init, journald,
-# systemd, repart and console changes apply at the next boot.
+#######################################
+# After an upgrade, apply changed files to running services.  chrony
+# and gpsd restart only when their own files change (a restart costs
+# PPS lock).  GPS receiver setup, GPIO init, journald, systemd, repart
+# and console changes apply at the next boot.
+# Globals:
+#   SUMS
+#######################################
 restart_changed() {
-    s=/usr/lib/systemd/system
-    l=/usr/lib/ntp250
-    changed /etc/chrony/conf.d/ntp250.conf $l/chrony.env $s/chrony.service.d/ntp250.conf \
-        && run systemctl try-restart chrony.service
-    changed $l/gpsd.env $s/gpsd.service.d/ntp250.conf \
-        && run systemctl try-restart gpsd.service
-    changed $l/chronymond.env $s/chronymond.service.d/ntp250.conf \
-        && run systemctl try-restart chronymond.service
-    changed $l/chronymon-web.env $s/chronymon-web.service.d/ntp250.conf \
-        && run systemctl try-restart chronymon-web.service
-    changed $l/nftables.conf $s/nftables.service.d/ntp250.conf \
-        && run systemctl try-reload-or-restart nftables.service
-    changed /usr/lib/systemd/resolved.conf.d/ntp250.conf /usr/lib/systemd/dnssd/*.dnssd \
-        && run systemctl try-restart systemd-resolved.service
-    changed /usr/lib/systemd/network/10-ethernet.network \
-        && run networkctl reload
-    changed /usr/sbin/ntp250-panel $s/ntp250-panel.service \
-        && run systemctl try-restart ntp250-panel.service
-    changed /usr/sbin/ntp250-tuning $s/ntp250-tuning.service \
-        && run systemctl try-restart ntp250-tuning.service
-    rm -f "$sums"
+  local s=/usr/lib/systemd/system
+  local l=/usr/lib/ntp250
+  changed /etc/chrony/conf.d/ntp250.conf "${l}/chrony.env" \
+    "${s}/chrony.service.d/ntp250.conf" \
+    && run systemctl try-restart chrony.service
+  changed "${l}/gpsd.env" "${s}/gpsd.service.d/ntp250.conf" \
+    && run systemctl try-restart gpsd.service
+  changed "${l}/chronymond.env" "${s}/chronymond.service.d/ntp250.conf" \
+    && run systemctl try-restart chronymond.service
+  changed "${l}/chronymon-web.env" "${s}/chronymon-web.service.d/ntp250.conf" \
+    && run systemctl try-restart chronymon-web.service
+  changed "${l}/nftables.conf" "${s}/nftables.service.d/ntp250.conf" \
+    && run systemctl try-reload-or-restart nftables.service
+  changed /usr/lib/systemd/resolved.conf.d/ntp250.conf \
+    /usr/lib/systemd/dnssd/*.dnssd \
+    && run systemctl try-restart systemd-resolved.service
+  changed /usr/lib/systemd/network/10-ethernet.network \
+    && run networkctl reload
+  changed /usr/sbin/ntp250-panel "${s}/ntp250-panel.service" \
+    && run systemctl try-restart ntp250-panel.service
+  changed /usr/sbin/ntp250-tuning "${s}/ntp250-tuning.service" \
+    && run systemctl try-restart ntp250-tuning.service
+  rm -f "${SUMS}"
 }
 
-if [ "$1" = configure ] || [ "$1" = abort-upgrade ]; then
-    for u in $units; do
-        deb-systemd-helper unmask "$u" >/dev/null || true
-        if deb-systemd-helper --quiet was-enabled "$u"; then
-            deb-systemd-helper enable "$u" >/dev/null || true
-        else
-            deb-systemd-helper update-state "$u" >/dev/null || true
-        fi
+main() {
+  local u
+  if [[ "$1" == configure || "$1" == abort-upgrade ]]; then
+    for u in "${UNITS[@]}"; do
+      deb-systemd-helper unmask "${u}" >/dev/null || true
+      if deb-systemd-helper --quiet was-enabled "${u}"; then
+        deb-systemd-helper enable "${u}" >/dev/null || true
+      else
+        deb-systemd-helper update-state "${u}" >/dev/null || true
+      fi
     done
     # The kernel hooks may have run before this package was configured.
     run ntp250-extlinux
-    if [ -d /run/systemd/system ]; then
-        systemctl daemon-reload
-        if [ -n "$2" ] && [ -f "$sums" ]; then
-            restart_changed
-        fi
+    if [[ -d /run/systemd/system ]]; then
+      systemctl daemon-reload
+      if [[ -n "$2" && -f "${SUMS}" ]]; then
+        restart_changed
+      fi
     fi
-fi
+  fi
+}
+
+main "$@"
