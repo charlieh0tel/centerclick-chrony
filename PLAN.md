@@ -185,7 +185,6 @@ Status: done.
 
 ## Upstream (ask first)
 
-- ROCK Pi S V1.3: vccio2 and vccio3 are 1.8 V; Linux and U-Boot DTS say 3.3 V (NOTES.md "I/O voltage domains").
 - Linux: RK3308 TSADC driver match and DT node (`image/patches/linux/`).
 
 ## Out of scope

@@ -64,7 +64,7 @@ Ejects the card when done.
 | Boot config | `ntp250-extlinux` (kernel hooks, `ntp250-config` postinst) writes `/boot/extlinux/extlinux.conf` (newest installed kernel, `sort -V`) and `/boot/extlinux/fallback.conf` (the running kernel if older, else the next newest); kernel arguments from `/etc/kernel/cmdline` (`rootfs-setup.sh`, with `panic=10`) |
 | Boot target | `multi-user.target`; no `getty@tty1` (no display) |
 | Carrier console | `ttyS2` (uart2, carrier micro-USB CH340N), 1500000 8N1: U-Boot from the autoboot prompt on, kernel (`earlycon` from the first message), root autologin |
-| Module console | `ttyS0` (uart0, module header 1 pins 8 TX, 10 RX, 6 GND), 1500000 8N1: DDR init, SPL, U-Boot, root autologin; no kernel log |
+| Module console | `ttyS0` (uart0, module header 1 pins 8 TX, 10 RX, 6 GND; carrier header "UART0"), 1500000 8N1: DDR init, SPL, U-Boot, root autologin; no kernel log |
 | Config layout | package `ntp250-config` (`package/README.md`): units, drop-ins, networkd, resolved, journald, dnssd, repart, env files and the ruleset under `/usr/lib` (`/usr/lib/ntp250/`), scripts in `/usr/sbin`; `/etc` only where the program reads nothing else (`/etc/chrony/conf.d/ntp250.conf`, `/etc/apt/apt.conf.d/52ntp250-unattended-upgrades`); site and local overrides go in `/etc` |
 | Network | `systemd-networkd`, DHCP on Ethernet (`/usr/lib/systemd/network/10-ethernet.network`), `MulticastDNS=yes` |
 | Name resolution | `systemd-resolved` (`resolved.conf.d/ntp250.conf`): LLMNR off; mDNS answers `HOSTNAME.local` and publishes `/usr/lib/systemd/dnssd/`: `ntp.dnssd` (`_ntp._udp`, port 123) |

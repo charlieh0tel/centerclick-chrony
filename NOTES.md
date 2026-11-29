@@ -17,8 +17,9 @@ Findings log. Each entry cites its source.
 - U3: u-blox MAX-M8Q-0-10.
 - U2: NXP PCF8563 RTC (stock DTB uses compatible `haoyu,hym8563`), Y1 32.768 kHz.  C15 supercap backs the GPS (owner's reading of the board), not the RTC (see "Power-loss holdover").
 - U4: CH340N, micro-USB "Console", 115200 8N1.
-- Header "UART0" (TX/RX/GND) near R25/R26. Presumed wired to ROCK Pi S
-  header pins 8/10 (UART0, kernel console); unverified.
+- Header "UART0" (TX/RX/GND) near R25/R26: uart0 (`ttyS0`), both
+  directions; TX-RX loopback at 1500000, 996/996 with the jumper, 0/10
+  without (2026-11-29).
 - J6: 26-pin socket for the ROCK Pi S. J5, J7: 4-pin sockets picking up other module pins.
 - J4: DC / VIN / G / 5V / 3V3 / G / Pu to the PSU board.
 - SW1: front button. D10: LEDs.
@@ -480,8 +481,6 @@ Stock bootloader: Rockchip miniloader with DDR blob "DDR Version V1.26"
   on uart0.
 - Bare module, module header 1 pins 19/21/20 at 1500000, either wire
   order: no loader or U-Boot output seen.
-- Carrier header "UART0" (TX/RX/GND): no output at 1500000 or 115200,
-  either wire order.  Cause unknown (R25/R26 fitted?).
 
 ## Consoles in our image
 
@@ -502,8 +501,9 @@ tested on the carrier and the bare module.
   probed and the console mux skips it) and uart2 on the 24 MHz
   oscillator (DDR init leaves it on DPLL/16; patch 0002).
 - Carrier micro-USB path works at 1500000 baud.
-- Carrier header "UART0": uart0 RX reaches the SoC (noise counted on
-  `ttyS0` while wiring); uart0 TX does not reach the header.
+- Carrier header "UART0": `ttyS0` (uart0) at 1500000, both directions.
+  FTDI TTL-232R-3V3: yellow (RXD) to TX, orange (TXD) to RX, black to
+  GND.
 
 ## rkbin RK3308 binaries
 
@@ -525,23 +525,18 @@ Source: `rockchip-linux/rkbin`, `bin/rk33/`, `RKBOOT/RK3308MINIALL.ini`,
 ## I/O voltage domains
 
 Source: GRF `SOC_CON0` (0xff000300) read on the running board; stock
-DTB `io-domains` node.
+DTB `io-domains` node; rails measured 2026-11-29, module on the carrier,
+running.
 
-| Domain | Stock DTB | Upstream `rk3308-rock-pi-s.dts` |
-|---|---|---|
-| vccio0, vccio1, vccio5 | 3.3 V | 3.3 V |
-| vccio2 | 1.8 V | 3.3 V |
-| vccio3 | 1.8 V (`vccio_flash`) | 3.3 V |
-| vccio4 | 1.8 V | 1.8 V |
+| Domain | Rail (measured) | Stock DTB | Upstream `rk3308-rock-pi-s.dts`, ours |
+|---|---|---|---|
+| vccio0, vccio1, vccio5 | | 3.3 V | 3.3 V |
+| vccio2 | 3.3 V: header 1 pin 8 (UART0 TX, idle, driven) | 1.8 V | 3.3 V |
+| vccio3 | 3.3 V: header 2 pins 42, 40, 39 (GPIO3_B2, B4, B5, pull-up; B2 driven high too) | 1.8 V (`vccio_flash`) | 3.3 V |
+| vccio4 | | 1.8 V | 1.8 V |
 
-- With vccio2 in 3.3 V mode, UART0 TX (module header 1 pin 8) is silent;
-  setting GRF `SOC_CON0` bit 2 (1.8 V) brings it back.
-- `dts/rk3308-ntp250.dts` and the U-Boot patch
-  `image/patches/u-boot/0001-rock-pi-s-vccio2-vccio3-1v8.patch` set
-  vccio2 and vccio3 to 1.8 V.
-
-## Open questions
-
-- Mainline `rk3308-rock-pi-s.dts` vccio2/vccio3 at 3.3 V: wrong for
-  V1.3, or for all revisions?
-- Why the carrier "UART0" header gets no uart0 TX (R25/R26? Q2/Q3?).
+- Radxa's V1.0-V1.3 schematics put vccio2 (ball T11) and vccio3 (R12) on
+  VCC_IO (3.3 V); the measurements agree.  The stock DTB runs both in
+  1.8 V mode on a 3.3 V rail, out of spec.
+- uart0 works with vccio2 in either mode: carrier "UART0" header
+  loopback passed in 3.3 V mode and across 10 s in 1.8 V mode.
