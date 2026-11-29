@@ -1,7 +1,7 @@
 //! NTP250 front panel: the system and NTP LEDs and button SW1, with the
 //! rules of NOTES.md "Front panel rules".  One thread, one poll(2) loop
 //! over GPIO edge events, rtnetlink notifications and two timerfds: the
-//! 5 s status period, and the button's hold and flash timing (armed only
+//! 5 s status period, and the button's hold and feedback timing (armed only
 //! while there is one).
 
 mod button;
@@ -37,7 +37,7 @@ use nix::time::clock_gettime;
 use thiserror::Error;
 
 use crate::button::Button;
-use crate::button::FlashOutput;
+use crate::button::Feedback;
 use crate::button::HoldAction;
 use crate::button::Timestamp;
 use crate::inputs::GpioError;
@@ -123,7 +123,7 @@ fn now() -> Result<Timestamp, PanelError> {
 struct Panel {
     system: Led,
     ntp: Led,
-    /// The states the rules ask for; shown except during a flash.
+    /// The states the rules ask for; shown except during hold feedback.
     system_wanted: LedState,
     ntp_wanted: LedState,
     button: Button,
@@ -165,8 +165,8 @@ impl Panel {
         })
     }
 
-    fn flashing(&self) -> bool {
-        self.button.flashing()
+    fn showing_feedback(&self) -> bool {
+        self.button.showing()
     }
 
     fn set_wanted(&mut self, name: LedName, state: LedState) -> Result<(), LedError> {
@@ -174,7 +174,7 @@ impl Panel {
             LedName::System => self.system_wanted = state,
             LedName::Ntp => self.ntp_wanted = state,
         }
-        if self.flashing() {
+        if self.showing_feedback() {
             return Ok(());
         }
         match name {
@@ -214,17 +214,13 @@ impl Panel {
         }
     }
 
-    fn apply_flash(&mut self, output: FlashOutput) -> Result<(), LedError> {
-        match output {
-            FlashOutput::Dark => {
-                self.system.set_dark()?;
-                self.ntp.set_dark()
+    fn apply_feedback(&mut self, feedback: Feedback) -> Result<(), LedError> {
+        match feedback {
+            Feedback::Show(lit) => {
+                self.system.set_lit(lit.system)?;
+                self.ntp.set_lit(lit.ntp)
             }
-            FlashOutput::Lit => {
-                self.system.set_lit()?;
-                self.ntp.set_lit()
-            }
-            FlashOutput::Restore => {
+            Feedback::Restore => {
                 self.system.set_state(self.system_wanted)?;
                 self.ntp.set_state(self.ntp_wanted)
             }
@@ -255,10 +251,10 @@ impl Panel {
     /// Advance the button to now and arm its timer for the next deadline.
     fn tick_button(&mut self) -> Result<(), PanelError> {
         let now = now()?;
-        for output in self.button.tick(now) {
-            self.apply_flash(output)?;
+        if let Some(feedback) = self.button.tick(now) {
+            self.apply_feedback(feedback)?;
         }
-        match self.button.deadline() {
+        match self.button.deadline(now) {
             Some(at) => self.button_timer.set(
                 Expiration::OneShot(TimeSpec::from_duration(Duration::from(at))),
                 TimerSetTimeFlags::TFD_TIMER_ABSTIME,

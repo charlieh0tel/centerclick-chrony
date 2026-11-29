@@ -1,4 +1,4 @@
-//! Button SW1: hold timing and the LED flash (NOTES.md "Front panel
+//! Button SW1: hold timing and the LED hold feedback (NOTES.md "Front panel
 //! rules"), free of I/O.  The script counted 0.5 s samples; a hold of n
 //! samples is a hold of n x 0.5 s here.
 
@@ -39,18 +39,18 @@ impl Timestamp {
 
 /// The script's button sample period, the unit of the hold rules.
 const SAMPLE: Duration = Duration::from_millis(500);
-/// Hold lengths, in samples, at which a flash starts.
-const FLASH_AT: [u32; 13] = [5, 6, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28, 35];
 /// A release after more than this many samples powers off.
 const POWEROFF_AFTER: u32 = 6;
 /// ... reboots.
 const REBOOT_AFTER: u32 = 16;
 /// ... does nothing (stock factory reset and beyond).
 const NOTHING_AFTER: u32 = 28;
-/// A flash: this many steps of [`FLASH_STEP`], alternately dark and lit,
-/// starting dark.
-const FLASH_STEPS: u32 = 10;
-const FLASH_STEP: Duration = Duration::from_millis(25);
+/// Half period of the poweroff window's blink: 4 Hz.
+const POWEROFF_BLINK: Duration = Duration::from_millis(125);
+/// Half period of the reboot window's alternation: 8 Hz.
+const REBOOT_BLINK: Duration = Duration::from_micros(62_500);
+/// The smallest time step, to land just inside an exclusive bound.
+const TICK: Duration = Duration::from_nanos(1);
 
 /// What a release does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,40 +82,77 @@ pub(crate) fn release_action(held: Duration) -> Option<HoldAction> {
     }
 }
 
-/// An LED change a flash asks for.
+/// Which of the system and NTP LEDs are lit in a feedback step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum FlashOutput {
-    /// Both LEDs trigger `none`, brightness 0.
-    Dark,
-    /// Both LEDs brightness 1.
-    Lit,
-    /// The flash is over: both LEDs back to their states.
+pub(crate) struct Lit {
+    pub(crate) system: bool,
+    pub(crate) ntp: bool,
+}
+
+/// An LED change the hold feedback asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Feedback {
+    /// Both LEDs trigger `none`, lit as given.
+    Show(Lit),
+    /// The feedback is over: both LEDs back to their states.
     Restore,
 }
 
-/// A flash in progress.
-#[derive(Clone, Copy, Debug)]
-struct Flash {
-    started: Timestamp,
-    /// The next step to output; [`FLASH_STEPS`]: the restore.
-    next_step: u32,
+/// The number of whole half periods `half` in `elapsed`.
+fn phase(elapsed: Duration, half: Duration) -> u128 {
+    elapsed.as_nanos() / half.as_nanos()
 }
 
-impl Flash {
-    fn step_time(&self, step: u32) -> Timestamp {
-        self.started + FLASH_STEP * step
+/// The feedback while held for `held`: in the poweroff window both LEDs
+/// blink together at 4 Hz, starting dark; in the reboot window they
+/// alternate at 8 Hz, starting with the system LED; otherwise none.
+fn feedback(held: Duration) -> Option<Lit> {
+    match release_action(held)? {
+        HoldAction::Poweroff => {
+            let lit = !phase(held - SAMPLE * POWEROFF_AFTER, POWEROFF_BLINK).is_multiple_of(2);
+            Some(Lit {
+                system: lit,
+                ntp: lit,
+            })
+        }
+        HoldAction::Reboot => {
+            let system = phase(held - SAMPLE * REBOOT_AFTER, REBOOT_BLINK).is_multiple_of(2);
+            Some(Lit {
+                system,
+                ntp: !system,
+            })
+        }
     }
 }
 
-/// The button's hold and flash state.
+/// The next hold length after `held` at which [`feedback`] can change.
+fn next_change(held: Duration) -> Option<Duration> {
+    let poweroff = SAMPLE * POWEROFF_AFTER;
+    let reboot = SAMPLE * REBOOT_AFTER;
+    let nothing = SAMPLE * NOTHING_AFTER;
+    if held <= poweroff {
+        return Some(poweroff + TICK);
+    }
+    if held > nothing {
+        return None;
+    }
+    let (start, end, half) = if held <= reboot {
+        (poweroff, reboot, POWEROFF_BLINK)
+    } else {
+        (reboot, nothing, REBOOT_BLINK)
+    };
+    let steps = u32::try_from(phase(held - start, half) + 1).unwrap_or(u32::MAX);
+    let next = start.saturating_add(half.saturating_mul(steps));
+    Some(if next > end { end + TICK } else { next })
+}
+
+/// The button's hold and feedback state.
 #[derive(Debug, Default)]
 pub(crate) struct Button {
     /// When the current press began; `None`: released.
     pressed_at: Option<Timestamp>,
-    /// Index in [`FLASH_AT`] of this press's next flash.
-    next_flash: usize,
-    /// The running flash; it runs to the end after a release.
-    flash: Option<Flash>,
+    /// The feedback step shown; `None`: the LEDs show their states.
+    shown: Option<Lit>,
 }
 
 impl Button {
@@ -123,86 +160,47 @@ impl Button {
     pub(crate) fn press(&mut self, at: Timestamp) {
         if self.pressed_at.is_none() {
             self.pressed_at = Some(at);
-            self.next_flash = 0;
         }
     }
 
     /// The button went up at `at`: the action, if any.  Ignored (`None`)
-    /// while already up.
+    /// while already up.  The next [`Button::tick`] restores the LEDs.
     pub(crate) fn release(&mut self, at: Timestamp) -> Option<HoldAction> {
         self.pressed_at
             .take()
             .and_then(|pressed| release_action(at.since(pressed)))
     }
 
-    /// True while a flash runs.
-    pub(crate) fn flashing(&self) -> bool {
-        self.flash.is_some()
+    /// True while feedback is shown in place of the LED states.
+    pub(crate) fn showing(&self) -> bool {
+        self.shown.is_some()
     }
 
-    /// When the next flash starts, if the button is down.
-    fn next_flash_time(&self) -> Option<Timestamp> {
+    /// When [`Button::tick`] next has work after a tick at `now`, if ever.
+    pub(crate) fn deadline(&self, now: Timestamp) -> Option<Timestamp> {
         let pressed = self.pressed_at?;
-        FLASH_AT.get(self.next_flash).map(|&n| pressed + SAMPLE * n)
+        next_change(now.since(pressed)).map(|held| pressed + held)
     }
 
-    /// When [`Button::tick`] next has work, if ever.
-    pub(crate) fn deadline(&self) -> Option<Timestamp> {
-        match self.flash {
-            Some(flash) => Some(flash.step_time(flash.next_step)),
-            None => self.next_flash_time(),
-        }
-    }
-
-    /// Advance to `now`: the LED changes due, in order.  A late call
-    /// skips to the latest step; flash starts due during a flash wait for
-    /// its end, and several due at once start one flash.
-    pub(crate) fn tick(&mut self, now: Timestamp) -> Vec<FlashOutput> {
-        let ended = self.advance_flash(now);
-        let started = if self.flash.is_none() && self.next_flash_time().is_some_and(|t| t <= now) {
-            while self.next_flash_time().is_some_and(|t| t <= now) {
-                self.next_flash += 1;
-            }
-            self.flash = Some(Flash {
-                started: now,
-                next_step: 1,
-            });
-            Some(FlashOutput::Dark)
-        } else {
-            None
-        };
-        ended.into_iter().chain(started).collect()
-    }
-
-    /// The running flash's output due by `now`, if any.
-    fn advance_flash(&mut self, now: Timestamp) -> Option<FlashOutput> {
-        let flash = self.flash?;
-        if flash.step_time(flash.next_step) > now {
+    /// Advance to `now`: the LED change due, if any.
+    pub(crate) fn tick(&mut self, now: Timestamp) -> Option<Feedback> {
+        let wanted = self
+            .pressed_at
+            .and_then(|pressed| feedback(now.since(pressed)));
+        if wanted == self.shown {
             return None;
         }
-        let elapsed = now.since(flash.started);
-        let due = u32::try_from(elapsed.as_nanos() / FLASH_STEP.as_nanos()).unwrap_or(u32::MAX);
-        if due >= FLASH_STEPS {
-            self.flash = None;
-            return Some(FlashOutput::Restore);
-        }
-        self.flash = Some(Flash {
-            next_step: due + 1,
-            ..flash
-        });
-        Some(if due % 2 == 0 {
-            FlashOutput::Dark
-        } else {
-            FlashOutput::Lit
-        })
+        self.shown = wanted;
+        Some(wanted.map_or(Feedback::Restore, Feedback::Show))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::Button;
-    use super::FlashOutput;
+    use super::Feedback;
     use super::HoldAction;
+    use super::Lit;
     use super::Timestamp;
     use super::release_action;
     use std::time::Duration;
@@ -212,6 +210,23 @@ mod tests {
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
     }
+
+    const DARK: Lit = Lit {
+        system: false,
+        ntp: false,
+    };
+    const BOTH: Lit = Lit {
+        system: true,
+        ntp: true,
+    };
+    const SYSTEM: Lit = Lit {
+        system: true,
+        ntp: false,
+    };
+    const NTP: Lit = Lit {
+        system: false,
+        ntp: true,
+    };
 
     #[test]
     fn hold_windows() {
@@ -231,96 +246,122 @@ mod tests {
         assert_eq!(HoldAction::Reboot.to_string(), "reboot");
     }
 
-    /// The times flashes start in one hold, ms after the press, ticking
-    /// at every deadline.
-    fn flash_starts(hold: Duration) -> Vec<u64> {
+    /// Every change in one hold, as (ms after the press, feedback),
+    /// ticking at every deadline, then the release.
+    fn changes(hold: Duration) -> Vec<(u64, Feedback)> {
         let t0 = Timestamp::from(Duration::from_secs(100));
         let mut b = Button::default();
         b.press(t0);
-        let mut starts = Vec::new();
-        while let Some(d) = b.deadline() {
-            if d.since(t0) >= hold {
+        let mut out = Vec::new();
+        let mut now = t0;
+        while let Some(d) = b.deadline(now) {
+            if d.since(t0) > hold {
                 break;
             }
-            let out = b.tick(d);
-            if out.last() == Some(&FlashOutput::Dark) && b.flash.is_some_and(|f| f.next_step == 1) {
-                starts.push(u64::try_from(d.since(t0).as_millis()).unwrap());
+            now = d;
+            if let Some(f) = b.tick(now) {
+                out.push((u64::try_from(now.since(t0).as_millis()).unwrap(), f));
             }
         }
-        starts
+        b.release(t0 + hold);
+        if let Some(f) = b.tick(t0 + hold) {
+            out.push((u64::try_from(hold.as_millis()).unwrap(), f));
+        }
+        out
     }
 
     #[test]
-    fn flash_windows() {
+    fn nothing_before_poweroff_window() {
+        assert_eq!(changes(ms(3000)), []);
+    }
+
+    #[test]
+    fn poweroff_window_blinks_together_at_4hz() {
+        let c = changes(ms(3600));
         assert_eq!(
-            flash_starts(ms(20_000)),
+            c,
             [
-                2500, 3000, 6500, 7000, 7500, 8000, 11500, 12000, 12500, 13000, 13500, 14000, 17500
+                (3000, Feedback::Show(DARK)),
+                (3125, Feedback::Show(BOTH)),
+                (3250, Feedback::Show(DARK)),
+                (3375, Feedback::Show(BOTH)),
+                (3500, Feedback::Show(DARK)),
+                (3600, Feedback::Restore),
             ]
         );
-        assert_eq!(flash_starts(ms(2500)), Vec::<u64>::new());
     }
 
     #[test]
-    fn flash_pattern_then_restore() {
-        let t0 = Timestamp::from(Duration::from_secs(1));
-        let mut b = Button::default();
-        b.press(t0);
-        let start = t0 + ms(2500);
-        assert_eq!(b.deadline(), Some(start));
-        assert_eq!(b.tick(t0 + ms(2499)), Vec::new());
-        let mut outputs = Vec::new();
-        while let Some(d) = b.deadline() {
-            if d >= t0 + ms(3000) {
-                break;
-            }
-            assert_eq!(d.since(start).as_millis() % 25, 0);
-            outputs.extend(b.tick(d));
-        }
-        let mut expected = [FlashOutput::Dark, FlashOutput::Lit].repeat(5);
-        expected.push(FlashOutput::Restore);
-        assert_eq!(outputs, expected);
-        assert_eq!(b.deadline(), Some(t0 + ms(3000)));
-    }
-
-    #[test]
-    fn release_mid_flash_finishes_flash() {
-        let t0 = Timestamp::from(Duration::from_secs(1));
-        let mut b = Button::default();
-        b.press(t0);
-        assert_eq!(b.tick(t0 + ms(3000)), [FlashOutput::Dark]);
-        assert_eq!(b.release(t0 + ms(3100)), Some(HoldAction::Poweroff));
-        assert_eq!(b.tick(t0 + ms(3250)), [FlashOutput::Restore]);
-        assert_eq!(b.deadline(), None);
-    }
-
-    #[test]
-    fn late_tick_skips_steps_and_coalesces_starts() {
-        let t0 = Timestamp::from(Duration::from_secs(1));
-        let mut b = Button::default();
-        b.press(t0);
-        // 2.5 s and 3.0 s both due: one flash, next at 6.5 s.
-        assert_eq!(b.tick(t0 + ms(3010)), [FlashOutput::Dark]);
-        // 60 ms in: step 2 (dark).
-        assert_eq!(b.tick(t0 + ms(3070)), [FlashOutput::Dark]);
-        assert_eq!(b.tick(t0 + ms(3095)), [FlashOutput::Lit]);
-        // Far past the end.
-        assert_eq!(b.tick(t0 + ms(5000)), [FlashOutput::Restore]);
-        assert_eq!(b.deadline(), Some(t0 + ms(6500)));
-    }
-
-    #[test]
-    fn start_waits_for_running_flash() {
-        let t0 = Timestamp::from(Duration::from_secs(1));
-        let mut b = Button::default();
-        b.press(t0);
-        assert_eq!(b.tick(t0 + ms(2900)), [FlashOutput::Dark]);
-        // 3.0 s due while flashing: starts with the restore at 3.15 s.
-        assert_eq!(b.deadline(), Some(t0 + ms(2925)));
+    fn reboot_window_alternates_at_8hz() {
+        let c = changes(ms(8200));
+        let tail: Vec<_> = c.iter().filter(|(t, _)| *t >= 7875).copied().collect();
         assert_eq!(
-            b.tick(t0 + ms(3150)),
-            [FlashOutput::Restore, FlashOutput::Dark]
+            tail,
+            [
+                (7875, Feedback::Show(BOTH)),
+                // 8.0 s is still poweroff (phase 40, dark); reboot from
+                // 1 ns later.
+                (8000, Feedback::Show(DARK)),
+                (8000, Feedback::Show(SYSTEM)),
+                (8062, Feedback::Show(NTP)),
+                (8125, Feedback::Show(SYSTEM)),
+                (8187, Feedback::Show(NTP)),
+                (8200, Feedback::Restore),
+            ]
         );
+    }
+
+    #[test]
+    fn feedback_ends_after_reboot_window() {
+        let c = changes(ms(20_000));
+        let last = c.last().copied().unwrap();
+        assert_eq!(last, (14000, Feedback::Restore));
+        // 3.0-8.0 s: 40 half periods + 1; 8.0-14.0 s: 96 + 1; restore.
+        assert_eq!(c.len(), 41 + 97 + 1);
+    }
+
+    #[test]
+    fn boundaries_match_release_action() {
+        let t0 = Timestamp::from(Duration::from_secs(1));
+        let mut b = Button::default();
+        b.press(t0);
+        assert_eq!(b.tick(t0 + ms(3000)), None);
+        assert_eq!(b.deadline(t0 + ms(3000)), Some(t0 + ms(3000) + NS));
+        assert_eq!(b.tick(t0 + ms(3000) + NS), Some(Feedback::Show(DARK)));
+        // 8.0 s is still the poweroff window (dark, phase 40).
+        assert_eq!(b.deadline(t0 + ms(7875)), Some(t0 + ms(8000)));
+        assert_eq!(b.deadline(t0 + ms(8000)), Some(t0 + ms(8000) + NS));
+        assert_eq!(
+            b.deadline(t0 + ms(8000) + NS),
+            Some(t0 + ms(8000) + ms(62) + Duration::from_micros(500))
+        );
+        assert_eq!(b.deadline(t0 + ms(13_950)), Some(t0 + ms(14_000)));
+        assert_eq!(b.deadline(t0 + ms(14_000)), Some(t0 + ms(14_000) + NS));
+        assert_eq!(b.deadline(t0 + ms(14_000) + NS), None);
+    }
+
+    #[test]
+    fn late_tick_shows_current_step() {
+        let t0 = Timestamp::from(Duration::from_secs(1));
+        let mut b = Button::default();
+        b.press(t0);
+        assert_eq!(b.tick(t0 + ms(3130)), Some(Feedback::Show(BOTH)));
+        assert_eq!(b.deadline(t0 + ms(3130)), Some(t0 + ms(3250)));
+        assert_eq!(b.tick(t0 + ms(9000)), Some(Feedback::Show(SYSTEM)));
+        assert!(b.showing());
+    }
+
+    #[test]
+    fn release_restores() {
+        let t0 = Timestamp::from(Duration::from_secs(1));
+        let mut b = Button::default();
+        b.press(t0);
+        assert_eq!(b.tick(t0 + ms(3200)), Some(Feedback::Show(BOTH)));
+        assert_eq!(b.release(t0 + ms(3300)), Some(HoldAction::Poweroff));
+        assert_eq!(b.deadline(t0 + ms(3300)), None);
+        assert_eq!(b.tick(t0 + ms(3300)), Some(Feedback::Restore));
+        assert!(!b.showing());
+        assert_eq!(b.tick(t0 + ms(3400)), None);
     }
 
     #[test]
@@ -332,7 +373,7 @@ mod tests {
         b.press(t0 + ms(2000));
         assert_eq!(b.release(t0 + ms(3500)), Some(HoldAction::Poweroff));
         assert_eq!(b.release(t0 + ms(9000)), None);
-        assert_eq!(b.deadline(), None);
+        assert_eq!(b.deadline(t0 + ms(9000)), None);
     }
 
     #[test]
@@ -340,11 +381,9 @@ mod tests {
         let t0 = Timestamp::from(Duration::from_secs(1));
         let mut b = Button::default();
         b.press(t0);
-        assert_eq!(b.tick(t0 + ms(2500)), [FlashOutput::Dark]);
-        assert_eq!(b.tick(t0 + ms(2750)), [FlashOutput::Restore]);
         assert_eq!(b.release(t0 + ms(2800)), None);
         let t1 = t0 + ms(5000);
         b.press(t1);
-        assert_eq!(b.deadline(), Some(t1 + ms(2500)));
+        assert_eq!(b.deadline(t1), Some(t1 + ms(3000) + NS));
     }
 }
