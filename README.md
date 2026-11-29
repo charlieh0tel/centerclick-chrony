@@ -17,6 +17,7 @@ replaced; the stock card stays untouched.
 |---|---|
 | [`image/`](image/README.md) | image build (`image/build.sh`), flashing, image contents |
 | [`package/`](package/README.md) | `ntp250-config` package and release CI |
+| [`panel/`](panel/README.md) | front panel daemon `ntp250-panel` (Rust) |
 | `dts/` | device tree |
 | `site/` | per-unit overlays |
 | [`NOTES.md`](NOTES.md) | hardware findings, measurements |

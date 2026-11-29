@@ -1,0 +1,23 @@
+[package]
+name = "ntp250-panel"
+version = "0.1.0"
+edition = "2024"
+description = "NTP250 front panel: system and NTP LEDs, button SW1"
+license = "GPL-2.0-only"
+publish = false
+
+[dependencies]
+chrony-candm = { version = "0.1.3", default-features = false }
+gpiocdev = "0.8.0"
+netlink-packet-core = "0.9.0"
+netlink-packet-route = "0.34.0"
+nix = { version = "0.32.0", features = ["poll", "time", "socket"] }
+thiserror = "2.0.21"
+
+# Small, and reproducible given the toolchain and the remapped paths
+# (package/build-ntp250-panel.sh).
+[profile.release]
+codegen-units = 1
+lto = true
+panic = "abort"
+strip = true
