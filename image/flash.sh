@@ -1,7 +1,7 @@
 #!/bin/bash
 # Write the image to a card, then copy a site overlay (a tree rooted at /,
-# e.g. site/chronos) onto its root partition and install root's SSH key.
-# Run as root.
+# e.g. site/chronos) onto its root partition and install root's SSH key,
+# then eject the card.  Run as root.
 #
 # Usage: sudo image/flash.sh [-i IMAGE] [-k KEYFILE] DEVICE [SITE]
 #   IMAGE: ntp250.img or ntp250.img.xz (a release's), checked against
@@ -66,6 +66,7 @@ main() {
   dev=$1
   site=${2:-}
   (( EUID == 0 )) || die "run as root"
+  command -v eject >/dev/null || die "needs eject"
   [[ -b "${dev}" && $(lsblk -dno TYPE "${dev}") == disk ]] \
     || die "${dev} is not a whole disk"
   [[ $(lsblk -dno RM "${dev}" | tr -d ' ') == 1 ]] \
@@ -94,7 +95,8 @@ main() {
   udevadm settle
 
   if [[ -z "${site}" && -z "${keys}" ]]; then
-    log "done: ${dev} (no site overlay, no SSH key)"
+    eject "${dev}"
+    log "done: ${dev} ejected (no site overlay, no SSH key)"
     exit 0
   fi
   part=$(lsblk -lnpo NAME,PARTN "${dev}" \
@@ -114,7 +116,11 @@ main() {
     install -d -m 700 "${mnt}/root/.ssh"
     install -m 600 "${keys}" "${mnt}/root/.ssh/authorized_keys"
   fi
-  log "done: ${dev}"
+  trap - EXIT
+  umount "${mnt}"
+  rmdir "${mnt}"
+  eject "${dev}"
+  log "done: ${dev} ejected"
 }
 
 main "$@"
