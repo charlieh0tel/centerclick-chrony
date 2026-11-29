@@ -1,11 +1,11 @@
 name: release
 
-# The kernel and ntp250-config packages built on every push to main and
-# every pull request to it, so a change that breaks packaging shows
-# before a tag; the card image built and everything released only for a
-# v* tag (the image, release and trigger-apt-repo jobs' ifs).  Every
-# release carries both packages: apt-repo takes each repository's latest
-# release only.
+# The kernel, ntp250-config and ntp250-panel packages built on every
+# push to main and every pull request to it, so a change that breaks
+# packaging shows before a tag; the card image built and everything
+# released only for a v* tag (the image, release and trigger-apt-repo
+# jobs' ifs).  Every release carries every package: apt-repo takes each
+# repository's latest release only.
 on:
   push:
     branches: [main]
@@ -50,6 +50,41 @@ jobs:
         name: linux-image
         path: build/deb/linux-image-*.deb
 
+  panel:
+    # Native arm64: no cross linker.
+    runs-on: ubuntu-24.04-arm
+    steps:
+    # Full history: the package version comes from git describe.
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      with:
+        fetch-depth: 0
+
+    # The toolchain panel/rust-toolchain.toml pins.
+    - name: Toolchain version
+      id: toolchain
+      run: echo "channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' panel/rust-toolchain.toml)" >>"$GITHUB_OUTPUT"
+
+    # Installs rustup first if the runner lacks it.
+    - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc  # master, 2026-11-14
+      with:
+        toolchain: ${{ steps.toolchain.outputs.channel }}
+        components: clippy, rustfmt
+
+    - name: Check
+      working-directory: panel
+      run: |
+        cargo fmt --check
+        cargo clippy --locked --all-targets -- -D warnings
+        cargo test --locked
+
+    - name: Build ntp250-panel
+      run: package/build-ntp250-panel.sh out
+
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+      with:
+        name: ntp250-panel
+        path: out/*.deb
+
   deb:
     runs-on: ubuntu-latest
     steps:
@@ -73,7 +108,7 @@ jobs:
         "${RUNNER_TEMP}/actionlint" -color
 
     - name: Lint
-      run: shellcheck -x -P SCRIPTDIR .githooks/commit-msg image/build.sh image/flash.sh image/rootfs-setup.sh package/build-ntp250-config.sh package/linux-image/* package/ntp250-config/preinst package/ntp250-config/postinst package/ntp250-config/prerm package/ntp250-config/postrm package/ntp250-config/root/usr/sbin/* package/ntp250-config/root/usr/share/kernel/*/*
+      run: shellcheck -x -P SCRIPTDIR .githooks/commit-msg image/build.sh image/flash.sh image/rootfs-setup.sh package/build-ntp250-config.sh package/build-ntp250-panel.sh package/linux-image/* package/ntp250-config/preinst package/ntp250-config/postinst package/ntp250-config/prerm package/ntp250-config/postrm package/ntp250-panel/postinst package/ntp250-panel/prerm package/ntp250-panel/postrm package/ntp250-config/root/usr/sbin/* package/ntp250-config/root/usr/share/kernel/*/*
 
     - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
 
@@ -142,7 +177,7 @@ jobs:
         compression-level: 0
 
   release:
-    needs: [kernel, deb, image]
+    needs: [kernel, deb, panel, image]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
