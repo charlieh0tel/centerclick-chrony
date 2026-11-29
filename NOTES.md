@@ -395,6 +395,42 @@ per sample, then return to their state.  On release:
 | 29-34 (> 14 s) | n 23-28 | `cc_defaults` (factory reset), `reboot` |
 | > 34 (> 17 s) | n 35 | none |
 
+## Front panel rules
+
+Source: `package/ntp250-config/root/usr/sbin/ntp250-panel`.  The stock
+rules above, ntpd replaced by chrony, factory reset dropped.  LEDs
+`/sys/class/leds/ntp250:green:{system,ntp}`, states as stock; an LED is
+written only when its state changes.  At start: `system` blink, `ntp`
+off; then status at once and every 5 s.
+
+| `ntp` input (`chronyc -n -c`) | State (first match) |
+|---|---|
+| `tracking` fails | off |
+| leap status `Not synchronised` (3) | off |
+| reference name not `PPS`: stratum < 8 | blink |
+| reference name not `PPS` | off |
+| `PPS` std dev (`sourcestats`) x 1e9, truncated, > 100000 ns | blink |
+| else (also: no `PPS` row, `sourcestats` fails) | on |
+
+Reference name: the source's address, or for a reference clock (no
+address) the printable characters of its reference ID.
+
+`system`: on if every row holds, else blink; first failing row decides.
+
+| Row | Holds when |
+|---|---|
+| Temperature | `thermal_zone0/temp` reads as an integer < 57222 (millidegrees C) |
+| Power | good > 0 and bad = 0, from DC and PoE below |
+| DC | `barrel-mech` 1: mV = `in_voltage0_raw` x 15067 / 1000 (integer), < 3000 read as 0; 7000-14000 good, else bad.  `barrel-mech` not 1 (or unreadable): not counted.  `in_voltage0_raw` unreadable: `system` unchanged this round |
+| PoE | `poe-sense` 1: good |
+| Network | `end0` flags include `LOWER_UP`, and `end0` has an IPv4 address, or an IPv6 address whose first group is not `fe80` |
+
+Button `button-front` (pull-down, 1 while pressed), sampled every
+0.5 s; n counts pressed samples.  Flash (both LEDs: trigger `none`,
+then 5 times 25 ms off, 25 ms on; then each back to its state) at n 5,
+6, 13-16, 23-28, 35.  On release: n > 28: nothing; n > 16: `systemctl
+reboot`; n > 6: `systemctl poweroff`.
+
 ## Mainline support
 
 Checked against Linux, U-Boot and TF-A `master` on 2026-11-01.
