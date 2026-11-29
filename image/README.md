@@ -33,11 +33,12 @@ toolchain of `panel/rust-toolchain.toml`.
 
 ```
 sudo image/flash.sh [-i IMAGE] [-k KEYFILE] DEVICE [SITE]
-sudo image/flash.sh -i ntp250.img.xz -k ~/.ssh/id_ed25519.pub /dev/sdX chronos
+sudo image/flash.sh -i ntp250-TAG.img.xz -k ~/.ssh/id_ed25519.pub /dev/sdX chronos
 ```
 
-IMAGE: `out/ntp250.img` (default), or a release's `ntp250.img.xz`, with
-`ntp250.img.sha256` beside it.  Checks the checksum; refuses a device
+IMAGE: `out/ntp250.img` (default), or a release's `ntp250-TAG.img.xz`,
+with `ntp250-TAG.img.sha256` beside it; any `NAME.img[.xz]` with
+`NAME.img.sha256` beside it.  Checks the checksum; refuses a device
 that is not a whole, removable, unmounted disk.  Confirm DEVICE with
 `lsblk -o NAME,SIZE,MODEL,SERIAL` first.  A site overlay is a tree
 rooted at `/`, copied onto the root partition owned by root.  `-k

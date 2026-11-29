@@ -95,7 +95,7 @@ the upgrade.
 | `kernel` | `ubuntu-24.04-arm` (native) | `image/build.sh kernel`; package cached under its release and `LINUX_INPUTS_SHA256`, so a hit only checks the inputs; artifact `linux-image` |
 | `panel` | `ubuntu-24.04-arm` (native) | Rust from `dtolnay/rust-toolchain` (pinned by commit), toolchain of `panel/rust-toolchain.toml`; `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`; `build-ntp250-panel.sh`; artifact `ntp250-panel` |
 | `deb` | `ubuntu-latest` | actionlint 1.7.12 on the workflows; shellcheck (default severity); `mypy --strict` on every tracked `*.py`, `*.pyi` and `#!...python` script (none yet); `build-ntp250-config.sh`; artifact `ntp250-config` |
-| `image` | `ubuntu-24.04-arm`, `debian:trixie` container, privileged | `v*` tag only: `image/build.sh uboot kernel config rootfs image` with the `kernel` and `panel` jobs' packages; no SSH key; artifact `ntp250-image` (`ntp250.img.xz`, `ntp250.img.sha256` of the uncompressed image) |
+| `image` | `ubuntu-24.04-arm`, `debian:trixie` container, privileged | `v*` tag only: `image/build.sh uboot kernel config rootfs image` with the `kernel` and `panel` jobs' packages; no SSH key; artifact `ntp250-image` (`ntp250-TAG.img.xz`, `ntp250-TAG.img.sha256` of the uncompressed image) |
 | `release` | `ubuntu-latest` | `v*` tag only: GitHub release with every package (apt-repo takes each repository's latest release only) and the image |
 | `trigger-apt-repo` | `ubuntu-latest` | `v*` tag without a hyphen: starts the apt-repo rebuild (`APT_REPO_TOKEN`) |
 
