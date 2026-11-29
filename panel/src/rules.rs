@@ -220,11 +220,12 @@ pub(crate) fn ntp_led(
     }
 }
 
-/// True if the address counts for the network test: any IPv4, or IPv6
-/// whose first group is not `fe80`.
+/// True if the address counts for the network test: IPv4 outside
+/// 169.254/16 (self-assigned when DHCP fails), or IPv6 whose first group
+/// is not `fe80`.
 pub(crate) fn address_counts(address: IpAddr) -> bool {
     match address {
-        IpAddr::V4(_) => true,
+        IpAddr::V4(a) => !a.is_link_local(),
         IpAddr::V6(a) => a.segments()[0] != LINK_LOCAL_GROUP,
     }
 }
@@ -375,7 +376,11 @@ mod tests {
         assert_eq!(system_led(&i), Some(LedState::Blink));
         let a = |s: &str| s.parse::<IpAddr>().unwrap();
         assert!(network_good(true, &[a("192.168.1.5")]));
-        assert!(network_good(true, &[a("169.254.1.1")]));
+        assert!(!network_good(true, &[a("169.254.1.1")]));
+        assert!(!network_good(true, &[a("169.254.255.255")]));
+        assert!(network_good(true, &[a("169.253.255.255")]));
+        assert!(network_good(true, &[a("169.255.0.0")]));
+        assert!(network_good(true, &[a("169.254.1.1"), a("10.0.0.239")]));
         assert!(network_good(true, &[a("2001:db8::1")]));
         assert!(network_good(true, &[a("fe80::1"), a("fd00::1")]));
         assert!(!network_good(true, &[a("fe80::1")]));
