@@ -108,7 +108,7 @@ jobs:
         "${RUNNER_TEMP}/actionlint" -color
 
     - name: Lint
-      run: shellcheck -x -P SCRIPTDIR .githooks/commit-msg image/build.sh image/flash.sh image/rootfs-setup.sh package/build-ntp250-config.sh package/build-ntp250-panel.sh package/linux-image/* package/ntp250-config/preinst package/ntp250-config/postinst package/ntp250-config/prerm package/ntp250-config/postrm package/ntp250-panel/postinst package/ntp250-panel/prerm package/ntp250-panel/postrm package/ntp250-config/root/usr/sbin/* package/ntp250-config/root/usr/share/kernel/*/*
+      run: shellcheck -x -P SCRIPTDIR .githooks/commit-msg image/build.sh image/flash.sh image/rootfs-setup.sh package/build-ntp250-config.sh package/build-ntp250-panel.sh package/linux-image/* package/ntp250-config/preinst package/ntp250-config/postinst package/ntp250-config/postrm package/ntp250-panel/postinst package/ntp250-panel/prerm package/ntp250-panel/postrm package/ntp250-config/root/usr/sbin/* package/ntp250-config/root/usr/share/kernel/*/*
 
     - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
 
@@ -135,7 +135,7 @@ jobs:
   # the image (image/flash.sh -k).  mkfs.ext4 -d reads the tarball with
   # libarchive (loaded at run time), which needs a UTF-8 locale.
   image:
-    needs: kernel
+    needs: [kernel, panel]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04-arm
     container:
@@ -160,11 +160,19 @@ jobs:
         name: linux-image
         path: build/deb
 
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+      with:
+        name: ntp250-panel
+        path: build/deb
+
     # With the kernel package present, the kernel stage only checks the
-    # inputs.
+    # inputs.  The panel package is the panel job's (no Rust here), linked
+    # as image/build.sh's panel stage would.
     - name: Build image
       run: |
         git config --global --add safe.directory "$GITHUB_WORKSPACE"
+        panel=(build/deb/ntp250-panel_*_arm64.deb)
+        ln -sf "deb/${panel[0]##*/}" build/ntp250-panel.deb
         image/build.sh uboot kernel config rootfs image
         xz -T0 out/ntp250.img
 

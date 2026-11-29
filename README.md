@@ -8,7 +8,8 @@ replaced; the stock card stays untouched.
   u-blox MAX-M8Q GPS with PPS.
 - Software: mainline U-Boot and Linux, Debian trixie arm64, chrony as a
   stratum 1 server (NMEA + PPS).
-- Upgrades: the `ntp250-config` and `linux-image-KREL` packages, from
+- Upgrades: the `ntp250-config`, `ntp250-panel` and `linux-image-KREL`
+  packages, from
   the [charlieh0tel apt repo](https://charlieh0tel.github.io/apt-repo),
   through unattended-upgrades; a new kernel boots on trial (U-Boot boot
   count, falls back after 3 failed boots).

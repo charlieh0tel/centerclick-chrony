@@ -5,7 +5,6 @@ set -e
 readonly UNITS=(
   ntp250-gpio-init.service
   ntp250-gps-config.service
-  ntp250-panel.service
   ntp250-ssh-hostkeys.service
   ntp250-tuning.service
 )

@@ -49,8 +49,8 @@ main() {
   mkdir "${stage}/DEBIAN"
   sed -e "s/@VERSION@/${version}/" -e "s/@KREL@/${KREL}/" "${META}/control" \
     >"${stage}/DEBIAN/control"
-  install -m 755 "${META}/preinst" "${META}/postinst" "${META}/prerm" \
-    "${META}/postrm" "${stage}/DEBIAN/"
+  install -m 755 "${META}/preinst" "${META}/postinst" "${META}/postrm" \
+    "${stage}/DEBIAN/"
   # Every file under /etc is a conffile.
   (cd "${stage}" && find etc -type f | sort | sed 's|^|/|') \
     >"${stage}/DEBIAN/conffiles"

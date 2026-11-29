@@ -17,14 +17,17 @@ image/build.sh kernel image   # selected stages, in the order given
 | `uboot` | `build/u-boot-rockchip.bin` | `rock-pi-s-rk3308_defconfig` + `u-boot.config` (no EFI loader: boots extlinux only), `patches/u-boot/`, rkbin DDR init v1.26 and BL31 |
 | `kernel` | `build/deb/linux-image-KREL_KREL_arm64.deb` | arm64 `defconfig` + `kernel.config`, `patches/linux/`; DTB from `dts/rk3308-ntp250.dts`; KREL `LINUX_VERSION` + `LINUX_LOCALVERSION` (`sources.sh`, e.g. `6.18.60-ntp250.1`); fails unless `LINUX_INPUTS_SHA256` matches the inputs (bump `LINUX_LOCALVERSION` on a change); skipped when that package exists |
 | `config` | `build/deb/ntp250-config_VERSION_all.deb`, `build/ntp250-config.deb` (link) | `package/build-ntp250-config.sh` (`package/README.md`) |
-| `rootfs` | `build/rootfs.tar` | `mmdebstrap` unshare mode; `rootfs-setup.sh`; installs `build/linux-image.deb` and `build/ntp250-config.deb` |
+| `panel` | `build/deb/ntp250-panel_VERSION_arm64.deb`, `build/ntp250-panel.deb` (link) | `package/build-ntp250-panel.sh` (`package/README.md`) |
+| `rootfs` | `build/rootfs.tar` | `mmdebstrap` unshare mode; `rootfs-setup.sh`; installs `build/linux-image.deb`, `build/ntp250-config.deb` and `build/ntp250-panel.deb` |
 | `image` | `out/ntp250.img`, `out/ntp250.img.sha256` | GPT, U-Boot at sector 64 in partition 3, ext4 root at 16 MiB, ext4 data after root |
 
 Runs unprivileged.  Host packages (Ubuntu): `gcc-aarch64-linux-gnu`,
 `bison`, `flex`, `swig`, `python3-pyelftools`, `libgnutls28-dev`,
 `mmdebstrap`, `debian-archive-keyring`, `qemu-user`,
 `qemu-user-binfmt`, `gdisk`, e2fsprogs 1.47.1 or later (`mkfs.ext4 -d`
-from a tarball).  On an arm64 host: native `gcc`, no qemu.
+from a tarball).  On an arm64 host: native `gcc`, no qemu.  Stage
+`panel`: rustup with target `aarch64-unknown-linux-gnu` for the
+toolchain of `panel/rust-toolchain.toml`.
 
 ## Write a card
 
@@ -68,7 +71,7 @@ has no SSH key: without `-k`, root logs in on the serial consoles only.
 | Hostname | `ntp250` |
 | Locale | `LANG=C.UTF-8` (`/etc/locale.conf`, written by `rootfs-setup.sh`; Debian tmpfiles links `/etc/default/locale` to it; built into glibc, no `locales` package) |
 | Carrier GPIOs | named lines (`gpioinfo`); `ntp250-gpio-init.service` sets `gps-nreset`=1, `gps-reset`=0, `hdr-ppsout-en`=0 at boot |
-| Front panel | `ntp250-panel.service`: system and NTP LEDs and button SW1 with the stock rules (`NOTES.md` "Stock LEDs and button", "Front panel rules"), chrony in place of ntpd (NTP on: synced to PPS with PPS std dev <= 0.1 ms; blink: higher, or another source at stratum < 8; off: not synced); hold SW1 > 3 s: power off (halts; BL31 `rockchip_soc_system_off: Not supported!`, power stays on until unplugged), > 8 s: reboot; > 14 s: nothing (stock factory reset); DTS default triggers: system `timer`, SD `mmc1`, NTP off |
+| Front panel | `ntp250-panel.service` (package `ntp250-panel`, daemon from `panel/`; event driven: wakes on GPIO edges, rtnetlink and a 5 s status timer): system and NTP LEDs and button SW1 with the stock rules (`NOTES.md` "Stock LEDs and button", "Front panel rules"), chrony in place of ntpd (NTP on: synced to PPS with PPS std dev <= 0.1 ms; blink: higher, or another source at stratum < 8; off: not synced); hold SW1 > 3 s: power off (halts; BL31 `rockchip_soc_system_off: Not supported!`, power stays on until unplugged), > 8 s: reboot; > 14 s: nothing (stock factory reset); DTS default triggers: system `timer`, SD `mmc1`, NTP off |
 | GPS reset | `ntp250-gps-reset` (0.5 s pulse, as stock `cc_resetgps`) |
 | GPS config | `ntp250-gps-config.service` at every boot: factory reset, 115200, constellations from `NTP250_GNSS` (`/usr/lib/ntp250/gps-config.env`; override in `/etc/default/ntp250-gps-config`; default GPS with QZSS), stationary, NMEA GGA/RMC/ZDA; see `NOTES.md` "GPS configuration" |
 | GPS daemon | `gpsd -n -b -s 115200 /dev/ttyS1` (`/usr/lib/ntp250/gpsd.env`), after `ntp250-gps-config` |
