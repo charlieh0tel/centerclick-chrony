@@ -43,6 +43,7 @@ that is not a whole, removable, unmounted disk.  Confirm DEVICE with
 rooted at `/`, copied onto the root partition owned by root.  `-k
 KEYFILE` installs `/root/.ssh/authorized_keys`; no default.  The image
 has no SSH key: without `-k`, root logs in on the serial consoles only.
+Ejects the card when done.
 
 | Site | Contents |
 |---|---|
