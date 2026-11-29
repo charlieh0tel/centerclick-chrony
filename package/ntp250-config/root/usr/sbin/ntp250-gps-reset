@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/bash
 # Reset the u-blox GPS: hold reset for 0.5 s, then release (as stock
 # cc_resetgps).
 set -eu
