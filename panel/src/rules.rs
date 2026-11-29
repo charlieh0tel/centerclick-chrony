@@ -164,25 +164,25 @@ pub(crate) struct SystemInputs {
     pub(crate) network: bool,
 }
 
-/// The system LED's state; `None`: leave it unchanged (DC plug in and
-/// the ADC unreadable).
-pub(crate) fn system_led(inputs: &SystemInputs) -> Option<LedState> {
+/// The system LED's state.  With the DC plug in, an unreadable ADC
+/// counts as bad DC.
+pub(crate) fn system_led(inputs: &SystemInputs) -> LedState {
     if !inputs.temperature.is_some_and(|t| t < TEMP_MAX) {
-        return Some(LedState::Blink);
+        return LedState::Blink;
     }
-    // DC: None not counted (plug out), else whether it is in range.
-    let dc_good = if inputs.barrel {
-        Some((DC_MIN..=DC_MAX).contains(&inputs.dc?.millivolts()))
-    } else {
-        None
-    };
+    // DC: None not counted (plug out), else whether it reads in range.
+    let dc_good = inputs.barrel.then(|| {
+        inputs
+            .dc
+            .is_some_and(|count| (DC_MIN..=DC_MAX).contains(&count.millivolts()))
+    });
     let good = dc_good == Some(true) || inputs.poe;
     let bad = dc_good == Some(false);
-    Some(if good && !bad && inputs.network {
+    if good && !bad && inputs.network {
         LedState::On
     } else {
         LedState::Blink
-    })
+    }
 }
 
 /// What chrony's `tracking` gives the NTP rule.
@@ -285,9 +285,9 @@ mod tests {
                 ..GOOD
             })
         };
-        assert_eq!(at(Some(MilliCelsius(57221))), Some(LedState::On));
-        assert_eq!(at(Some(MilliCelsius(57222))), Some(LedState::Blink));
-        assert_eq!(at(None), Some(LedState::Blink));
+        assert_eq!(at(Some(MilliCelsius(57221))), LedState::On);
+        assert_eq!(at(Some(MilliCelsius(57222))), LedState::Blink);
+        assert_eq!(at(None), LedState::Blink);
     }
 
     #[test]
@@ -298,28 +298,28 @@ mod tests {
             dc: None,
             ..GOOD
         };
-        assert_eq!(system_led(&i), Some(LedState::Blink));
+        assert_eq!(system_led(&i), LedState::Blink);
     }
 
     #[test]
-    fn unreadable_adc_leaves_unchanged() {
+    fn unreadable_adc_is_bad_dc() {
         let i = SystemInputs {
             barrel: true,
             dc: None,
             ..GOOD
         };
-        assert_eq!(system_led(&i), None);
+        assert_eq!(system_led(&i), LedState::Blink);
         // Not read when the plug is out.
         let i = SystemInputs {
             barrel: false,
             dc: None,
             ..GOOD
         };
-        assert_eq!(system_led(&i), Some(LedState::On));
+        assert_eq!(system_led(&i), LedState::On);
     }
 
     /// The system LED with only DC, at a count.
-    fn dc_only(count: i64) -> Option<LedState> {
+    fn dc_only(count: i64) -> LedState {
         system_led(&SystemInputs {
             barrel: true,
             dc: Some(AdcCount(count)),
@@ -331,12 +331,12 @@ mod tests {
     #[test]
     fn dc_edges() {
         // 464 counts: 6991 mV; 465: 7006 mV.
-        assert_eq!(dc_only(464), Some(LedState::Blink));
-        assert_eq!(dc_only(465), Some(LedState::On));
+        assert_eq!(dc_only(464), LedState::Blink);
+        assert_eq!(dc_only(465), LedState::On);
         // 929 counts: 13997 mV; 930: 14012 mV.
-        assert_eq!(dc_only(929), Some(LedState::On));
-        assert_eq!(dc_only(930), Some(LedState::Blink));
-        assert_eq!(dc_only(0), Some(LedState::Blink));
+        assert_eq!(dc_only(929), LedState::On);
+        assert_eq!(dc_only(930), LedState::Blink);
+        assert_eq!(dc_only(0), LedState::Blink);
     }
 
     #[test]
@@ -359,12 +359,12 @@ mod tests {
             })
         };
         // No input: yellow.
-        assert_eq!(p(false, 0, false), Some(LedState::Blink));
-        assert_eq!(p(false, 0, true), Some(LedState::On));
-        assert_eq!(p(true, 800, false), Some(LedState::On));
-        assert_eq!(p(true, 800, true), Some(LedState::On));
+        assert_eq!(p(false, 0, false), LedState::Blink);
+        assert_eq!(p(false, 0, true), LedState::On);
+        assert_eq!(p(true, 800, false), LedState::On);
+        assert_eq!(p(true, 800, true), LedState::On);
         // A bad DC input spoils good PoE.
-        assert_eq!(p(true, 100, true), Some(LedState::Blink));
+        assert_eq!(p(true, 100, true), LedState::Blink);
     }
 
     #[test]
@@ -373,7 +373,7 @@ mod tests {
             network: false,
             ..GOOD
         };
-        assert_eq!(system_led(&i), Some(LedState::Blink));
+        assert_eq!(system_led(&i), LedState::Blink);
         let a = |s: &str| s.parse::<IpAddr>().unwrap();
         assert!(network_good(true, &[a("192.168.1.5")]));
         assert!(!network_good(true, &[a("169.254.1.1")]));
