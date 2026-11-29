@@ -1,0 +1,20 @@
+#!/bin/bash
+set -e
+
+readonly UNIT=ntp250-panel.service
+
+if [[ "$1" == configure || "$1" == abort-upgrade ]]; then
+  deb-systemd-helper unmask "${UNIT}" >/dev/null || true
+  if deb-systemd-helper --quiet was-enabled "${UNIT}"; then
+    deb-systemd-helper enable "${UNIT}" >/dev/null || true
+  else
+    deb-systemd-helper update-state "${UNIT}" >/dev/null || true
+  fi
+  if [[ -d /run/systemd/system ]]; then
+    systemctl daemon-reload
+    # Restart, not start: from an ntp250-config that shipped the panel,
+    # the old panel is still running.
+    deb-systemd-invoke restart "${UNIT}" >/dev/null \
+      || echo "ntp250-panel: failed: restart ${UNIT}" >&2
+  fi
+fi
