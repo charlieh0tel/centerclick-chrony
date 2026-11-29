@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # Build out/ntp250.img for the NTP250: mainline U-Boot and Linux, Debian
 # arm64 root filesystem.  Runs unprivileged (mmdebstrap unshare mode,
 # mkfs.ext4 -d).
@@ -11,18 +11,18 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 readonly ROOT
 # shellcheck source=sources.sh
-source "$ROOT/image/sources.sh"
+source "${ROOT}/image/sources.sh"
 
-readonly BUILD=$ROOT/build
-readonly DL=$BUILD/dl
-readonly OUT=$ROOT/out
-readonly IMAGE=$OUT/ntp250.img
+readonly BUILD=${ROOT}/build
+readonly DL=${BUILD}/dl
+readonly OUT=${ROOT}/out
+readonly IMAGE=${OUT}/ntp250.img
 # Cross compiler prefix and arm64 emulator (mmdebstrap runs arm64
 # binaries); neither on an arm64 host.
 if [[ $(uname -m) == aarch64 ]]; then
-    readonly CROSS='' EMULATOR=''
+  readonly CROSS='' EMULATOR=''
 else
-    readonly CROSS=aarch64-linux-gnu- EMULATOR=qemu-aarch64
+  readonly CROSS=aarch64-linux-gnu- EMULATOR=qemu-aarch64
 fi
 JOBS=$(nproc)
 readonly JOBS
@@ -30,8 +30,9 @@ readonly JOBS
 # Card layout in 512-byte sectors.  The RK3308 boot ROM loads U-Boot
 # (idbloader + FIT) from sector 64, inside partition 3 (uboot), so tools
 # that treat unpartitioned space as free (systemd-repart discards it) leave
-# it alone; the root partition starts at 16 MiB, as on the stock card.  The data partition follows root; systemd-repart
-# grows it to the end of the card on first boot.
+# it alone; the root partition starts at 16 MiB, as on the stock card.
+# The data partition follows root; systemd-repart grows it to the end of
+# the card on first boot.
 readonly UBOOT_SECTOR=64
 readonly ROOT_START_SECTOR=32768
 readonly ROOT_SIZE_MIB=2048
@@ -60,157 +61,239 @@ readonly KERNEL_CONSOLE="console=ttyS2,1500000n8 earlycon=uart8250,mmio32,0xff0c
 
 # Debian packages on top of the minbase variant.
 readonly PACKAGES=(
-    # base system
-    systemd-sysv systemd-resolved systemd-repart udev dbus kmod util-linux-extra
-    ca-certificates less nano procps psmisc lsof
-    # network
-    iproute2 iputils-ping openssh-server ethtool lldpd nftables
-    bind9-dnsutils traceroute netcat-openbsd tcpdump
-    # time and GPS
-    chrony gpsd gpsd-tools python3-gps python3-serial pps-tools
-    # updates; U-Boot environment (boot count)
-    unattended-upgrades libubootenv-tool
-    # monitoring, from image/apt/charlieh0tel.sources
-    chronymon
-    # hardware
-    gpiod i2c-tools
+  # base system
+  systemd-sysv systemd-resolved systemd-repart udev dbus kmod util-linux-extra
+  ca-certificates less nano procps psmisc lsof
+  # network
+  iproute2 iputils-ping openssh-server ethtool lldpd nftables
+  bind9-dnsutils traceroute netcat-openbsd tcpdump
+  # time and GPS
+  chrony gpsd gpsd-tools python3-gps python3-serial pps-tools
+  # updates; U-Boot environment (boot count)
+  unattended-upgrades libubootenv-tool
+  # monitoring, from image/apt/charlieh0tel.sources
+  chronymon
+  # hardware
+  gpiod i2c-tools
 )
 
 # Host commands each stage needs.
 declare -rA TOOLS=(
-    [fetch]="curl sha256sum"
-    [uboot]="curl sha256sum tar patch make bison flex swig ${CROSS}gcc"
-    [kernel]="curl sha256sum tar patch make bison flex ${CROSS}gcc dpkg-deb"
-    [config]="dpkg-deb"
-    [rootfs]="mmdebstrap $EMULATOR"
-    [image]="tar mkfs.ext4 sgdisk dd truncate sha256sum"
+  [fetch]="curl sha256sum"
+  [uboot]="curl sha256sum tar patch make bison flex swig ${CROSS}gcc"
+  [kernel]="curl sha256sum tar patch make bison flex ${CROSS}gcc dpkg-deb"
+  [config]="dpkg-deb"
+  [rootfs]="mmdebstrap ${EMULATOR}"
+  [image]="tar mkfs.ext4 sgdisk dd truncate sha256sum"
 )
 
-log() { printf '==> %s\n' "$*" >&2; }
-die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+# The kernel release and its package (stage kernel).
+readonly KREL=${LINUX_VERSION}${LINUX_LOCALVERSION}
+readonly KERNEL_DEB=${BUILD}/deb/linux-image-${KREL}_${KREL}_arm64.deb
 
-# check_tools STAGE...: fail unless every tool the STAGEs need is present.
+#######################################
+# Print a progress message to STDERR.
+# Arguments:
+#   The message.
+#######################################
+log() {
+  printf '==> %s\n' "$*" >&2
+}
+
+#######################################
+# Print an error to STDERR and exit 1.
+# Arguments:
+#   The message.
+#######################################
+die() {
+  printf 'error: %s\n' "$*" >&2
+  exit 1
+}
+
+#######################################
+# Fail unless every host tool the stages need is present.
+# Globals:
+#   TOOLS
+# Arguments:
+#   The stages.
+#######################################
 check_tools() {
-    local stage tool
-    for stage in "$@"; do
-        for tool in ${TOOLS[$stage]}; do
-            command -v "$tool" >/dev/null || die "missing host tool: $tool"
-        done
+  local stage tool
+  for stage in "$@"; do
+    for tool in ${TOOLS[${stage}]}; do
+      command -v "${tool}" >/dev/null || die "missing host tool: ${tool}"
     done
+  done
 }
 
-# fetch URL SHA256: download URL into $DL once; verify it every time.
+#######################################
+# Download a file into DL once; verify it every time.
+# Globals:
+#   DL
+# Arguments:
+#   The URL.
+#   Its SHA-256.
+#######################################
 fetch() {
-    local url=$1 sha=$2
-    local file=$DL/${url##*/}
-    mkdir -p "$DL"
-    if [[ ! -f $file ]]; then
-        log "fetch $url"
-        curl -fsSL --retry 3 -o "$file.part" "$url"
-        mv "$file.part" "$file"
-    fi
-    echo "$sha  $file" | sha256sum --check --quiet \
-        || die "checksum mismatch: $file"
+  local url=$1 sha=$2
+  local file=${DL}/${url##*/}
+  mkdir -p "${DL}"
+  if [[ ! -f "${file}" ]]; then
+    log "fetch ${url}"
+    curl -fsSL --retry 3 -o "${file}.part" "${url}"
+    mv "${file}.part" "${file}"
+  fi
+  echo "${sha}  ${file}" | sha256sum --check --quiet \
+    || die "checksum mismatch: ${file}"
 }
 
-# unpack TARBALL DIR: replace DIR with a fresh tree from TARBALL.
+#######################################
+# Replace a directory with a fresh tree from a tarball.
+# Arguments:
+#   The tarball.
+#   The directory.
+#######################################
 unpack() {
-    rm -rf "$2"
-    mkdir -p "$2"
-    tar -xf "$1" -C "$2" --strip-components=1
+  local tarball=$1 dir=$2
+  rm -rf "${dir}"
+  mkdir -p "${dir}"
+  tar -xf "${tarball}" -C "${dir}" --strip-components=1
 }
 
-# apply_patches NAME DIR: apply image/patches/NAME/*.patch to DIR, in order.
+#######################################
+# Apply image/patches/NAME/*.patch to a tree, in order.
+# Globals:
+#   ROOT
+# Arguments:
+#   NAME.
+#   The tree.
+#######################################
 apply_patches() {
-    local patch
-    for patch in "$ROOT/image/patches/$1"/*.patch; do
-        [[ -e $patch ]] || continue
-        log "patch $1: ${patch##*/}"
-        patch -d "$2" -p1 --quiet --forward <"$patch"
-    done
+  local name=$1 dir=$2 patch
+  for patch in "${ROOT}/image/patches/${name}"/*.patch; do
+    [[ -e "${patch}" ]] || continue
+    log "patch ${name}: ${patch##*/}"
+    patch -d "${dir}" -p1 --quiet --forward <"${patch}"
+  done
 }
 
-# merge_config SRC FRAGMENT MAKE...: merge FRAGMENT over SRC/.config,
-# resolve dependencies with MAKE, and fail if any FRAGMENT line did not
-# survive.
+#######################################
+# Merge a config fragment over SRC/.config, resolve dependencies, and
+# fail if any fragment line did not survive.
+# Arguments:
+#   SRC, the source tree.
+#   The fragment.
+#   The make command for SRC, as words.
+#######################################
 merge_config() {
-    local src=$1 fragment=$2 line
-    shift 2
-    (cd "$src" && scripts/kconfig/merge_config.sh -m .config "$fragment")
-    "$@" olddefconfig
-    while read -r line; do
-        [[ $line == CONFIG_* ]] || continue
-        grep -qxF "$line" "$src/.config" || die "$src/.config lacks $line"
-    done <"$fragment"
+  local src=$1 fragment=$2 line
+  shift 2
+  (cd "${src}" && scripts/kconfig/merge_config.sh -m .config "${fragment}")
+  "$@" olddefconfig
+  while read -r line; do
+    [[ "${line}" == CONFIG_* ]] || continue
+    grep -qxF "${line}" "${src}/.config" \
+      || die "${src}/.config lacks ${line}"
+  done <"${fragment}"
 }
 
-# fetch_linux, fetch_uboot: the downloads of the kernel and U-Boot stages.
+#######################################
+# Download the kernel stage's inputs.
+#######################################
 fetch_linux() {
-    fetch "$LINUX_URL" "$LINUX_SHA256"
+  fetch "${LINUX_URL}" "${LINUX_SHA256}"
 }
 
+#######################################
+# Download the U-Boot stage's inputs.
+#######################################
 fetch_uboot() {
-    fetch "$UBOOT_URL" "$UBOOT_SHA256"
-    fetch "$RKBIN_BASE/$RKBIN_DDR_COMMIT/bin/rk33/$RKBIN_DDR" "$RKBIN_DDR_SHA256"
-    fetch "$RKBIN_BASE/$RKBIN_BL31_COMMIT/bin/rk33/$RKBIN_BL31" "$RKBIN_BL31_SHA256"
+  fetch "${UBOOT_URL}" "${UBOOT_SHA256}"
+  fetch "${RKBIN_BASE}/${RKBIN_DDR_COMMIT}/bin/rk33/${RKBIN_DDR}" \
+    "${RKBIN_DDR_SHA256}"
+  fetch "${RKBIN_BASE}/${RKBIN_BL31_COMMIT}/bin/rk33/${RKBIN_BL31}" \
+    "${RKBIN_BL31_SHA256}"
 }
 
 stage_fetch() {
-    fetch_linux
-    fetch_uboot
+  fetch_linux
+  fetch_uboot
 }
 
+#######################################
+# Build U-Boot into BUILD/u-boot-rockchip.bin.
+# Globals:
+#   BUILD, CROSS, DL, JOBS, ROOT
+#######################################
 stage_uboot() {
-    local src=$BUILD/u-boot
-    local umake=(make -C "$src" CROSS_COMPILE="$CROSS" -j"$JOBS")
-    log "u-boot $UBOOT_VERSION"
-    fetch_uboot
-    unpack "$DL/${UBOOT_URL##*/}" "$src"
-    apply_patches u-boot "$src"
-    "${umake[@]}" "$UBOOT_DEFCONFIG"
-    merge_config "$src" "$ROOT/image/u-boot.config" "${umake[@]}"
-    "${umake[@]}" BL31="$DL/$RKBIN_BL31" ROCKCHIP_TPL="$DL/$RKBIN_DDR"
-    check_uboot_env "$src"
-    cp "$src/u-boot-rockchip.bin" "$BUILD/"
+  local src=${BUILD}/u-boot
+  local umake=(make -C "${src}" CROSS_COMPILE="${CROSS}" -j"${JOBS}")
+  log "u-boot ${UBOOT_VERSION}"
+  fetch_uboot
+  unpack "${DL}/${UBOOT_URL##*/}" "${src}"
+  apply_patches u-boot "${src}"
+  "${umake[@]}" "${UBOOT_DEFCONFIG}"
+  merge_config "${src}" "${ROOT}/image/u-boot.config" "${umake[@]}"
+  "${umake[@]}" BL31="${DL}/${RKBIN_BL31}" ROCKCHIP_TPL="${DL}/${RKBIN_DDR}"
+  check_uboot_env "${src}"
+  cp "${src}/u-boot-rockchip.bin" "${BUILD}/"
 }
 
-# check_uboot_env SRC: the environment copies of the U-Boot built in SRC
-# lie after U-Boot, inside partition 3, and match /etc/fw_env.config
-# (offsets from the partition start).
+#######################################
+# Fail unless the environment copies of a U-Boot build lie after U-Boot,
+# inside partition 3, and match /etc/fw_env.config (offsets from the
+# partition start).
+# Globals:
+#   ROOT, ROOT_START_SECTOR, UBOOT_PARTUUID, UBOOT_SECTOR
+# Arguments:
+#   The U-Boot tree, built.
+#######################################
 check_uboot_env() {
-    local src=$1 conf=$ROOT/package/ntp250-config/root/etc/fw_env.config
-    local size offset redund part=$(( UBOOT_SECTOR * 512 ))
-    size=$(sed -n 's/^CONFIG_ENV_SIZE=//p' "$src/.config")
-    offset=$(sed -n 's/^CONFIG_ENV_OFFSET=//p' "$src/.config")
-    redund=$(sed -n 's/^CONFIG_ENV_OFFSET_REDUND=//p' "$src/.config")
-    (( UBOOT_SECTOR * 512 + $(stat -c %s "$src/u-boot-rockchip.bin") <= offset )) \
-        || die "U-Boot overlaps its environment"
-    (( offset + size <= redund && redund + size <= ROOT_START_SECTOR * 512 )) \
-        || die "U-Boot environment outside partition 3"
-    diff <(grep -v '^#' "$conf" | awk '{ print $1, $2, $3 }') - <<EOF \
-        || die "$conf does not match the U-Boot environment"
-/dev/disk/by-partuuid/$UBOOT_PARTUUID $(printf '0x%x 0x%x' $(( offset - part )) $(( size )))
-/dev/disk/by-partuuid/$UBOOT_PARTUUID $(printf '0x%x 0x%x' $(( redund - part )) $(( size )))
+  local src=$1 conf=${ROOT}/package/ntp250-config/root/etc/fw_env.config
+  local size offset redund part=$(( UBOOT_SECTOR * 512 ))
+  size=$(sed -n 's/^CONFIG_ENV_SIZE=//p' "${src}/.config")
+  offset=$(sed -n 's/^CONFIG_ENV_OFFSET=//p' "${src}/.config")
+  redund=$(sed -n 's/^CONFIG_ENV_OFFSET_REDUND=//p' "${src}/.config")
+  (( UBOOT_SECTOR * 512 + $(stat -c %s "${src}/u-boot-rockchip.bin") \
+    <= offset )) || die "U-Boot overlaps its environment"
+  (( offset + size <= redund && redund + size <= ROOT_START_SECTOR * 512 )) \
+    || die "U-Boot environment outside partition 3"
+  diff <(grep -v '^#' "${conf}" | awk '{ print $1, $2, $3 }') - <<EOF \
+    || die "${conf} does not match the U-Boot environment"
+/dev/disk/by-partuuid/${UBOOT_PARTUUID} $(printf '0x%x 0x%x' $(( offset - part )) $(( size )))
+/dev/disk/by-partuuid/${UBOOT_PARTUUID} $(printf '0x%x 0x%x' $(( redund - part )) $(( size )))
 EOF
 }
 
-readonly KREL=$LINUX_VERSION$LINUX_LOCALVERSION
-readonly KERNEL_DEB=$BUILD/deb/linux-image-${KREL}_${KREL}_arm64.deb
-
-# kernel_inputs_sha: SHA-256 over everything that goes into the kernel
-# package; a change needs a new LINUX_LOCALVERSION (image/sources.sh).
+#######################################
+# SHA-256 over everything that goes into the kernel package; a change
+# needs a new LINUX_LOCALVERSION (image/sources.sh).
+# Globals:
+#   DTB, ROOT
+# Outputs:
+#   The hash.
+#######################################
 kernel_inputs_sha() {
-    {
-        echo "$LINUX_VERSION $LINUX_SHA256 $DTB"
-        cat "$ROOT/image/kernel.config" "$ROOT/dts/rk3308-ntp250.dts" \
-            "$ROOT"/image/patches/linux/*.patch "$ROOT"/package/linux-image/*
-        # The two functions' source, the same under any bash.
-        sed -n '/^kernel_deb() {$/,/^}$/p; /^stage_kernel() {$/,/^}$/p' "$ROOT/image/build.sh"
-    } | sha256sum | cut -d' ' -f1
+  {
+    echo "${LINUX_VERSION} ${LINUX_SHA256} ${DTB}"
+    cat "${ROOT}/image/kernel.config" "${ROOT}/dts/rk3308-ntp250.dts" \
+      "${ROOT}"/image/patches/linux/*.patch "${ROOT}"/package/linux-image/*
+    # The two functions' source, the same under any bash.
+    sed -n '/^kernel_deb() {$/,/^}$/p; /^stage_kernel() {$/,/^}$/p' \
+      "${ROOT}/image/build.sh"
+  } | sha256sum | cut -d' ' -f1
 }
 
-# kernel_deb SRC MAKE...: package the kernel built in SRC as $KERNEL_DEB;
-# MAKE runs make in SRC.
+#######################################
+# Package a kernel build as KERNEL_DEB.  Its source text is a kernel
+# input (kernel_inputs_sha), so it keeps the old style (4-space indent,
+# unbraced variables): a change would change LINUX_INPUTS_SHA256.
+# Globals:
+#   BUILD, DTB, KERNEL_DEB, KREL, LINUX_URL, LINUX_VERSION, ROOT
+# Arguments:
+#   The kernel tree, built.
+#   The make command for it, as words.
+#######################################
 kernel_deb() {
     local src=$1 stage=$BUILD/kernel-deb script
     local kmake=("${@:2}")
@@ -264,6 +347,14 @@ kernel_deb() {
     dpkg-deb --root-owner-group -Zxz --build "$stage" "$KERNEL_DEB" >/dev/null
 }
 
+#######################################
+# Build the kernel package, KERNEL_DEB, unless built already; link
+# BUILD/linux-image.deb to it.  Its source text is a kernel input
+# (kernel_inputs_sha), so it keeps the old style (4-space indent,
+# unbraced variables): a change would change LINUX_INPUTS_SHA256.
+# Globals:
+#   BUILD, CROSS, DL, JOBS, KERNEL_DEB, KREL, ROOT
+#######################################
 stage_kernel() {
     local src=$BUILD/linux sha
     local kmake=(make -C "$src" ARCH=arm64 CROSS_COMPILE="$CROSS" -j"$JOBS"
@@ -292,109 +383,157 @@ stage_kernel() {
     ln -sf "${KERNEL_DEB#"$BUILD"/}" "$BUILD/linux-image.deb"
 }
 
+#######################################
+# Build the ntp250-config package; link BUILD/ntp250-config.deb to it.
+# Globals:
+#   BUILD, ROOT
+#######################################
 stage_config() {
-    log "ntp250-config"
-    local deb
-    deb=$("$ROOT/package/build-ntp250-config.sh" "$BUILD/deb")
-    ln -sf "${deb#"$BUILD"/}" "$BUILD/ntp250-config.deb"
+  log "ntp250-config"
+  local deb
+  deb=$("${ROOT}/package/build-ntp250-config.sh" "${BUILD}/deb")
+  ln -sf "${deb#"${BUILD}"/}" "${BUILD}/ntp250-config.deb"
 }
 
+#######################################
+# Build the root filesystem, BUILD/rootfs.tar, with mmdebstrap.
+# Globals:
+#   BUILD, DATA_PARTUUID, DEBIAN_KEYRING, HOSTNAME, KERNEL_CONSOLE, KREL,
+#   PACKAGES, ROOT, ROOT_PARTUUID
+#######################################
 stage_rootfs() {
-    [[ -r $DEBIAN_KEYRING ]] || die "missing $DEBIAN_KEYRING (debian-archive-keyring)"
-    [[ -r $BUILD/ntp250-config.deb ]] || die "no $BUILD/ntp250-config.deb (stage config)"
-    [[ -r $BUILD/linux-image.deb ]] || die "no $BUILD/linux-image.deb (stage kernel)"
-    log "rootfs debian $DEBIAN_SUITE"
-    local include
-    include=$(IFS=,; echo "${PACKAGES[*]}")
-    # shellcheck disable=SC2016 # mmdebstrap expands $1 in hooks.
-    mmdebstrap --mode=unshare --variant=minbase --architectures=arm64 \
-        --keyring="$DEBIAN_KEYRING" --include="$include" \
-        --setup-hook='mkdir -p "$1/etc/apt/sources.list.d"' \
-        --setup-hook="upload '$ROOT/image/apt/charlieh0tel.sources' /etc/apt/sources.list.d/charlieh0tel.sources" \
-        --customize-hook="upload '$ROOT/image/rootfs-setup.sh' /tmp/rootfs-setup.sh" \
-        --customize-hook="chroot \"\$1\" sh /tmp/rootfs-setup.sh '$HOSTNAME' '$ROOT_PARTUUID' '$DATA_PARTUUID' '$KERNEL_CONSOLE'" \
-        --customize-hook='rm "$1/tmp/rootfs-setup.sh"' \
-        --customize-hook="upload '$(realpath "$BUILD/linux-image.deb")' /tmp/linux-image.deb" \
-        --customize-hook="upload '$(realpath "$BUILD/ntp250-config.deb")' /tmp/ntp250-config.deb" \
-        --customize-hook='chroot "$1" env DEBIAN_FRONTEND=noninteractive apt-get install -y -q /tmp/linux-image.deb /tmp/ntp250-config.deb' \
-        --customize-hook='rm "$1/tmp/linux-image.deb" "$1/tmp/ntp250-config.deb"' \
-        --customize-hook="chroot \"\$1\" apt-mark -q auto linux-image-$KREL" \
-        "$DEBIAN_SUITE" "$BUILD/rootfs.tar" \
-        "deb $DEBIAN_MIRROR $DEBIAN_SUITE main" \
-        "deb $DEBIAN_MIRROR $DEBIAN_SUITE-updates main" \
-        "deb $DEBIAN_SECURITY_MIRROR $DEBIAN_SUITE-security main"
+  [[ -r "${DEBIAN_KEYRING}" ]] \
+    || die "missing ${DEBIAN_KEYRING} (debian-archive-keyring)"
+  [[ -r "${BUILD}/ntp250-config.deb" ]] \
+    || die "no ${BUILD}/ntp250-config.deb (stage config)"
+  [[ -r "${BUILD}/linux-image.deb" ]] \
+    || die "no ${BUILD}/linux-image.deb (stage kernel)"
+  log "rootfs debian ${DEBIAN_SUITE}"
+  local include
+  include=$(IFS=,; echo "${PACKAGES[*]}")
+  # shellcheck disable=SC2016 # mmdebstrap expands $1 in hooks.
+  mmdebstrap --mode=unshare --variant=minbase --architectures=arm64 \
+    --keyring="${DEBIAN_KEYRING}" --include="${include}" \
+    --setup-hook='mkdir -p "$1/etc/apt/sources.list.d"' \
+    --setup-hook="upload '${ROOT}/image/apt/charlieh0tel.sources' /etc/apt/sources.list.d/charlieh0tel.sources" \
+    --customize-hook="upload '${ROOT}/image/rootfs-setup.sh' /tmp/rootfs-setup.sh" \
+    --customize-hook="chroot \"\$1\" sh /tmp/rootfs-setup.sh '${HOSTNAME}' '${ROOT_PARTUUID}' '${DATA_PARTUUID}' '${KERNEL_CONSOLE}'" \
+    --customize-hook='rm "$1/tmp/rootfs-setup.sh"' \
+    --customize-hook="upload '$(realpath "${BUILD}/linux-image.deb")' /tmp/linux-image.deb" \
+    --customize-hook="upload '$(realpath "${BUILD}/ntp250-config.deb")' /tmp/ntp250-config.deb" \
+    --customize-hook='chroot "$1" env DEBIAN_FRONTEND=noninteractive apt-get install -y -q /tmp/linux-image.deb /tmp/ntp250-config.deb' \
+    --customize-hook='rm "$1/tmp/linux-image.deb" "$1/tmp/ntp250-config.deb"' \
+    --customize-hook="chroot \"\$1\" apt-mark -q auto linux-image-${KREL}" \
+    "${DEBIAN_SUITE}" "${BUILD}/rootfs.tar" \
+    "deb ${DEBIAN_MIRROR} ${DEBIAN_SUITE} main" \
+    "deb ${DEBIAN_MIRROR} ${DEBIAN_SUITE}-updates main" \
+    "deb ${DEBIAN_SECURITY_MIRROR} ${DEBIAN_SUITE}-security main"
 }
 
-# mkfs_tar LABEL UUID TARBALL SIZE_MIB OUT: ext4 image OUT of SIZE_MIB
-# filled from TARBALL.
+#######################################
+# Make an ext4 image filled from a tarball.
+# Arguments:
+#   The label.
+#   The file system UUID.
+#   The tarball.
+#   The size, MiB.
+#   The image.
+#######################################
 mkfs_tar() {
-    rm -f "$5"
-    mkfs.ext4 -q -F -L "$1" -U "$2" -E root_owner=0:0 -d "$3" "$5" "${4}M"
+  local label=$1 uuid=$2 tarball=$3 size_mib=$4 img=$5
+  rm -f "${img}"
+  mkfs.ext4 -q -F -L "${label}" -U "${uuid}" -E root_owner=0:0 \
+    -d "${tarball}" "${img}" "${size_mib}M"
 }
 
-# split_rootfs ROOT_TAR DATA_TAR: split rootfs.tar into the root
-# partition's tree (DATA_TREES left as empty mount points) and the data
-# partition's (DATA_TREES only, at the same paths).  DATA_TREES are under
-# var/.
+#######################################
+# Split rootfs.tar into the root partition's tree (DATA_TREES left as
+# empty mount points) and the data partition's (DATA_TREES only, at the
+# same paths).  DATA_TREES are under var/.
+# Globals:
+#   BUILD, DATA_TREES
+# Arguments:
+#   The root tarball.
+#   The data tarball.
+#######################################
 split_rootfs() {
-    local list=$BUILD/rootfs.list trees
-    trees=$(IFS='|'; echo "${DATA_TREES[*]}")
-    # Members inside a data tree; directories both partitions keep.
-    local data_re="^\./($trees)/." keep_re="^\./(var/|($trees)/)?\$"
-    tar -tf "$BUILD/rootfs.tar" --quoting-style=literal >"$list"
-    cp "$BUILD/rootfs.tar" "$1"
-    grep -E "$data_re" "$list" | tar --delete -f "$1" --no-recursion --verbatim-files-from -T -
-    cp "$BUILD/rootfs.tar" "$2"
-    grep -vE "$data_re|$keep_re" "$list" | tar --delete -f "$2" --no-recursion --verbatim-files-from -T -
+  local root_tar=$1 data_tar=$2 list=${BUILD}/rootfs.list trees
+  trees=$(IFS='|'; echo "${DATA_TREES[*]}")
+  # Members inside a data tree; directories both partitions keep.
+  local data_re="^\./(${trees})/." keep_re="^\./(var/|(${trees})/)?\$"
+  tar -tf "${BUILD}/rootfs.tar" --quoting-style=literal >"${list}"
+  cp "${BUILD}/rootfs.tar" "${root_tar}"
+  grep -E "${data_re}" "${list}" \
+    | tar --delete -f "${root_tar}" --no-recursion --verbatim-files-from -T -
+  cp "${BUILD}/rootfs.tar" "${data_tar}"
+  grep -vE "${data_re}|${keep_re}" "${list}" \
+    | tar --delete -f "${data_tar}" --no-recursion --verbatim-files-from -T -
 }
 
+#######################################
+# Build the card image, IMAGE, and its .sha256.
+# Globals:
+#   BUILD, IMAGE, OUT, and the card layout constants
+#######################################
 stage_image() {
-    local rootimg=$BUILD/root.ext4 dataimg=$BUILD/data.ext4 part=$IMAGE.part
-    local roottar=$BUILD/root.tar datatar=$BUILD/data.tar
-    local uboot=$BUILD/u-boot-rockchip.bin
-    local uboot_max=$(( (ROOT_START_SECTOR - UBOOT_SECTOR) * 512 ))
-    local data_start=$(( ROOT_START_SECTOR + ROOT_SIZE_MIB * 2048 ))
-    local total_mib=$(( ROOT_START_SECTOR * 512 / 1048576 + ROOT_SIZE_MIB + DATA_SIZE_MIB + GPT_TAIL_MIB ))
-    (( $(stat -c %s "$uboot") <= uboot_max )) || die "$uboot overlaps the root partition"
-    log "image $IMAGE"
-    split_rootfs "$roottar" "$datatar"
-    mkfs_tar ntp250-root "$ROOT_FS_UUID" "$roottar" "$ROOT_SIZE_MIB" "$rootimg"
-    mkfs_tar ntp250-data "$DATA_FS_UUID" "$datatar" "$DATA_SIZE_MIB" "$dataimg"
-    mkdir -p "$OUT"
-    rm -f "$part"
-    truncate -s "${total_mib}M" "$part"
-    sgdisk --clear --set-alignment=1 \
-        --new=1:"$ROOT_START_SECTOR":+"${ROOT_SIZE_MIB}M" \
-        --typecode=1:8305 --change-name=1:root \
-        --partition-guid=1:"$ROOT_PARTUUID" --attributes=1:set:2 \
-        --new=2:"$data_start":+"${DATA_SIZE_MIB}M" \
-        --typecode=2:8300 --change-name=2:data \
-        --partition-guid=2:"$DATA_PARTUUID" \
-        --new=3:"$UBOOT_SECTOR":$(( ROOT_START_SECTOR - 1 )) \
-        --typecode=3:8301 --change-name=3:uboot \
-        --partition-guid=3:"$UBOOT_PARTUUID" \
-        "$part" >/dev/null
-    dd if="$rootimg" of="$part" bs=512 seek="$ROOT_START_SECTOR" \
-        conv=notrunc,sparse status=none
-    dd if="$dataimg" of="$part" bs=512 seek="$data_start" \
-        conv=notrunc,sparse status=none
-    dd if="$uboot" of="$part" bs=512 seek="$UBOOT_SECTOR" \
-        conv=notrunc status=none
-    mv "$part" "$IMAGE"
-    (cd "$OUT" && sha256sum "${IMAGE##*/}" >"${IMAGE##*/}.sha256")
-    log "done: $IMAGE"
+  local rootimg=${BUILD}/root.ext4 dataimg=${BUILD}/data.ext4
+  local part=${IMAGE}.part
+  local roottar=${BUILD}/root.tar datatar=${BUILD}/data.tar
+  local uboot=${BUILD}/u-boot-rockchip.bin
+  local uboot_max=$(( (ROOT_START_SECTOR - UBOOT_SECTOR) * 512 ))
+  local data_start=$(( ROOT_START_SECTOR + ROOT_SIZE_MIB * 2048 ))
+  local total_mib=$(( ROOT_START_SECTOR * 512 / 1048576 + ROOT_SIZE_MIB \
+    + DATA_SIZE_MIB + GPT_TAIL_MIB ))
+  (( $(stat -c %s "${uboot}") <= uboot_max )) \
+    || die "${uboot} overlaps the root partition"
+  log "image ${IMAGE}"
+  split_rootfs "${roottar}" "${datatar}"
+  mkfs_tar ntp250-root "${ROOT_FS_UUID}" "${roottar}" "${ROOT_SIZE_MIB}" \
+    "${rootimg}"
+  mkfs_tar ntp250-data "${DATA_FS_UUID}" "${datatar}" "${DATA_SIZE_MIB}" \
+    "${dataimg}"
+  mkdir -p "${OUT}"
+  rm -f "${part}"
+  truncate -s "${total_mib}M" "${part}"
+  sgdisk --clear --set-alignment=1 \
+    --new=1:"${ROOT_START_SECTOR}":+"${ROOT_SIZE_MIB}M" \
+    --typecode=1:8305 --change-name=1:root \
+    --partition-guid=1:"${ROOT_PARTUUID}" --attributes=1:set:2 \
+    --new=2:"${data_start}":+"${DATA_SIZE_MIB}M" \
+    --typecode=2:8300 --change-name=2:data \
+    --partition-guid=2:"${DATA_PARTUUID}" \
+    --new=3:"${UBOOT_SECTOR}":$(( ROOT_START_SECTOR - 1 )) \
+    --typecode=3:8301 --change-name=3:uboot \
+    --partition-guid=3:"${UBOOT_PARTUUID}" \
+    "${part}" >/dev/null
+  dd if="${rootimg}" of="${part}" bs=512 seek="${ROOT_START_SECTOR}" \
+    conv=notrunc,sparse status=none
+  dd if="${dataimg}" of="${part}" bs=512 seek="${data_start}" \
+    conv=notrunc,sparse status=none
+  dd if="${uboot}" of="${part}" bs=512 seek="${UBOOT_SECTOR}" \
+    conv=notrunc status=none
+  mv "${part}" "${IMAGE}"
+  (cd "${OUT}" && sha256sum "${IMAGE##*/}" >"${IMAGE##*/}.sha256")
+  log "done: ${IMAGE}"
 }
 
+#######################################
+# Run the stages named, or all, in order.
+# Globals:
+#   TOOLS
+# Arguments:
+#   The stages; none: all.
+#######################################
 main() {
-    local stages=("$@") stage
-    (( ${#stages[@]} )) || stages=(fetch uboot kernel config rootfs image)
-    for stage in "${stages[@]}"; do
-        [[ -v TOOLS[$stage] ]] || die "unknown stage: $stage"
-    done
-    check_tools "${stages[@]}"
-    for stage in "${stages[@]}"; do
-        "stage_$stage"
-    done
+  local stages=("$@") stage
+  (( ${#stages[@]} )) || stages=(fetch uboot kernel config rootfs image)
+  for stage in "${stages[@]}"; do
+    [[ -v TOOLS[${stage}] ]] || die "unknown stage: ${stage}"
+  done
+  check_tools "${stages[@]}"
+  for stage in "${stages[@]}"; do
+    "stage_${stage}"
+  done
 }
 
 main "$@"
