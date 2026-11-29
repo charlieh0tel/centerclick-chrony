@@ -17,12 +17,14 @@ source "${ROOT}/image/sources.sh"
 readonly KREL=${LINUX_VERSION}${LINUX_LOCALVERSION}
 # shellcheck source=version.sh
 source "${ROOT}/package/version.sh"
+# shellcheck source=deb.sh
+source "${ROOT}/package/deb.sh"
 
 # The staging tree; global for the EXIT trap.
 stage=
 
 main() {
-  local out version doc epoch deb
+  local out version epoch deb
   if (( $# < 1 || $# > 2 )); then
     echo "usage: $0 OUTDIR [VERSION]" >&2
     exit 2
@@ -35,33 +37,8 @@ main() {
   trap 'rm -rf "${stage}"' EXIT
 
   cp -r "${TREE}/." "${stage}/"
-  doc=${stage}/usr/share/doc/${NAME}
-  mkdir -p "${doc}"
-  cat >"${doc}/copyright" <<COPYRIGHT
-Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
-Upstream-Name: ${NAME}
-Source: https://github.com/charlieh0tel/centerclick-chrony
-
-Files: *
-Copyright: 2026 Christopher Hoover
-License: GPL-2
- This program is free software; you can redistribute it and/or modify it
- under the terms of version 2 of the GNU General Public License as
- published by the Free Software Foundation.
- .
- On Debian systems, the full text of the GNU General Public License
- version 2 can be found in /usr/share/common-licenses/GPL-2.
-COPYRIGHT
-
-  epoch=${SOURCE_DATE_EPOCH:-$(git -C "${ROOT}" log -1 --format=%ct)}
-  cat >"${doc}/changelog" <<CHANGELOG
-${NAME} (${version}) unstable; urgency=medium
-
-  * Built from centerclick-chrony $(git -C "${ROOT}" rev-parse --short HEAD).
-
- -- Christopher Hoover <ch@murgatroid.com>  $(date -u -R -d "@${epoch}")
-CHANGELOG
-  gzip -9n "${doc}/changelog"
+  epoch=$(deb_epoch)
+  deb_doc "${stage}" "${NAME}" "${version}" "${epoch}"
 
   # Modes from the tree's intent, not the checkout's umask: scripts 755,
   # other files 644, directories 755.
@@ -74,19 +51,12 @@ CHANGELOG
     >"${stage}/DEBIAN/control"
   install -m 755 "${META}/preinst" "${META}/postinst" "${META}/prerm" \
     "${META}/postrm" "${stage}/DEBIAN/"
-  # Every file under /etc is a conffile; md5sums covers the rest.
+  # Every file under /etc is a conffile.
   (cd "${stage}" && find etc -type f | sort | sed 's|^|/|') \
     >"${stage}/DEBIAN/conffiles"
-  (cd "${stage}" && find . -path ./DEBIAN -prune -o -path ./etc -prune \
-    -o -type f -printf '%P\n' | sort | xargs md5sum) \
-    >"${stage}/DEBIAN/md5sums"
-
-  # Reproducible: every mtime at the last commit.
-  find "${stage}" -exec touch -h -d "@${epoch}" {} +
 
   deb=${out}/${NAME}_${version}_all.deb
-  SOURCE_DATE_EPOCH=${epoch} dpkg-deb --root-owner-group -Zxz --build \
-    "${stage}" "${deb}" >/dev/null
+  deb_pack "${stage}" "${epoch}" "${deb}"
   echo "${deb}"
 }
 
