@@ -426,7 +426,7 @@ address) the printable characters of its reference ID.
 | PoE | `poe-sense` 1: good |
 | Network | `end0` flags include `LOWER_UP`, and `end0` has an IPv4 address outside 169.254/16, or an IPv6 address whose first group is not `fe80` (stock: any IPv4) |
 
-Button `button-front` (pull-down, 1 while pressed); hold time t from
+Button `button-front` (pull-down, 1 while pressed, 10 ms kernel debounce); hold time t from
 the kernel timestamps of the edges, in the stock 0.5 s samples (n
 samples: t = n x 0.5 s).  While held, feedback in place of the LED
 states (trigger `none`): 3 s < t <= 8 s (poweroff on release) both LEDs
