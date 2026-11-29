@@ -42,7 +42,7 @@ impl fmt::Display for LedName {
 #[derive(Debug)]
 pub(crate) struct Led {
     dir: PathBuf,
-    /// The state last written; `None`: unknown (at start, after a flash).
+    /// The state last written; `None`: unknown (at start, after feedback).
     shown: Option<LedState>,
 }
 
@@ -84,16 +84,11 @@ impl Led {
         Ok(())
     }
 
-    /// Flash step: trigger `none`, brightness 0; the state is then unknown.
-    pub(crate) fn set_dark(&mut self) -> Result<(), LedError> {
+    /// Hold feedback step: trigger `none`, lit or dark; the state is then
+    /// unknown.
+    pub(crate) fn set_lit(&mut self, lit: bool) -> Result<(), LedError> {
         self.shown = None;
         self.write("trigger", "none")?;
-        self.write("brightness", "0")
-    }
-
-    /// Flash step: brightness 1; the state is then unknown.
-    pub(crate) fn set_lit(&mut self) -> Result<(), LedError> {
-        self.shown = None;
-        self.write("brightness", "1")
+        self.write("brightness", if lit { "1" } else { "0" })
     }
 }

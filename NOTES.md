@@ -428,11 +428,13 @@ address) the printable characters of its reference ID.
 
 Button `button-front` (pull-down, 1 while pressed); hold time t from
 the kernel timestamps of the edges, in the stock 0.5 s samples (n
-samples: t = n x 0.5 s).  Flash (both LEDs: trigger `none`, then 5
-times 25 ms off, 25 ms on; then each back to its state) at t 2.5, 3.0,
-6.5, 7.0, 7.5, 8.0, 11.5 to 14.0 every 0.5 s, and 17.5 s; a flash still
-running at release runs to its end.  On release: t > 14 s: nothing;
-t > 8 s: `systemctl reboot`; t > 3 s: `systemctl poweroff`.
+samples: t = n x 0.5 s).  While held, feedback in place of the LED
+states (trigger `none`): 3 s < t <= 8 s (poweroff on release) both LEDs
+blink together at 4 Hz (125 ms steps), starting dark; 8 s < t <= 14 s
+(reboot) they alternate at 8 Hz (62.5 ms steps), starting with `system`; otherwise and on
+release, each back to its state.  Stock flashed briefly at t 2.5, 3.0,
+6.5 to 8.0, 11.5 to 14.0 and 17.5 s instead.  On release: t > 14 s:
+nothing; t > 8 s: `systemctl reboot`; t > 3 s: `systemctl poweroff`.
 
 ## Mainline support
 
