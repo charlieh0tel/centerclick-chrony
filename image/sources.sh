@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Pinned build inputs, sourced by image/build.sh.  Each download is
 # checked against its SHA-256 before use.
 
