@@ -110,7 +110,7 @@ jobs:
     - name: Lint
       run: shellcheck -x -P SCRIPTDIR .githooks/commit-msg image/build.sh image/flash.sh image/rootfs-setup.sh package/build-ntp250-config.sh package/build-ntp250-panel.sh package/linux-image/* package/ntp250-config/preinst package/ntp250-config/postinst package/ntp250-config/postrm package/ntp250-panel/postinst package/ntp250-panel/prerm package/ntp250-panel/postrm package/ntp250-config/root/usr/sbin/* package/ntp250-config/root/usr/share/kernel/*/*
 
-    - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
 
     # Every tracked Python file, by extension or #! line (AGENTS.md:
     # typing, mypy strict); none yet, so this passes until one is added.
