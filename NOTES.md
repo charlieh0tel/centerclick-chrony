@@ -284,7 +284,7 @@ did (`stock/extracted/rootfs/usr/sbin/cc_monitor:2202-2208`).
 |---|---|---|---|
 | PSCI cpuidle state1 `cpu-sleep` | enabled, wake latency 370 us | disabled on CPUs 0-3 (WFI, 1 us, stays) | Interrupt latency for PPS and NTP packets |
 | Scheduler tick | tickless idle (`CONFIG_NO_HZ_IDLE`) | periodic (`CONFIG_HZ_PERIODIC`, `image/kernel.config`; same as `nohz=off`) | Interrupt latency for PPS and NTP packets |
-| CPU governor | `schedutil`, 600 MHz 95% of the time (408 MHz never used) | `performance`, 1008 MHz | Interrupt latency for PPS and NTP packets |
+| CPU governor | `schedutil`, 600 MHz 95% of the time (408 MHz never used) | `performance`, 1008 MHz; also the kernel default (`CONFIG_CPU_FREQ_DEFAULT_GOV_PERFORMANCE`, `image/kernel.config`) | Interrupt latency for PPS and NTP packets |
 | `end0` IRQ affinity | CPUs 0-3 (all on CPU0) | CPU3 | Away from the PPS and GPS UART interrupts |
 | `end0` RX coalescing | `rx-usecs 819` | `rx-usecs 82`, the stmmac minimum (16 RIWT units of 5.12 us; reads back 81); stock 164 | NTP request receive timestamps |
 

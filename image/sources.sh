@@ -11,7 +11,7 @@ LINUX_SHA256=3c2f44ef6acc021a7ad444d9a2e6ec1ef488ff09368793d0004a6080f69d621e
 # LINUX_VERSION; image/build.sh kernel checks LINUX_INPUTS_SHA256 against
 # the inputs and prints the new value.
 LINUX_LOCALVERSION=-ntp250.4
-LINUX_INPUTS_SHA256=98f33bf076ae2f15a0f39572804aef72f9ac0780c75ab071b36720e090e8e55d
+LINUX_INPUTS_SHA256=c0d708fc244a27015363db709a717bdb142a585044f0830a817c41e7a03bf8be
 
 UBOOT_VERSION=2026.07
 # The GitHub mirror's tag archive: GitHub runners cannot reach
