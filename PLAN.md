@@ -115,7 +115,7 @@ Then:
    - `CONFIG_PPS`, `CONFIG_PPS_CLIENT_GPIO`
    - the RTC driver
    - Ethernet MAC/PHY drivers
-   - `CONFIG_NO_HZ_IDLE`, plus high-res timers
+   - `CONFIG_HZ_PERIODIC` (no tickless idle), plus high-res timers
 3. Rootfs: minimal Debian (debootstrap arm64) containing:
    - chrony, gpsd, gpsd-clients, pps-tools
    - openssh-server, ubxtool (python3-gps)
